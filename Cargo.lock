@@ -912,9 +912,9 @@ dependencies = [
 
 [[package]]
 name = "psl2"
-version = "0.1.48"
+version = "0.1.54"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b7b1c76cbe96e218e208844e07aa69328e78679143b208a88fb8d7337997ddd5"
+checksum = "8d785f1e13c8f52bfc6506234af31cd570978ee140688f5b82f74fecc9b57d45"
 dependencies = [
  "idna",
 ]

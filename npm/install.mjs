@@ -114,7 +114,7 @@ export async function installRelease({
 }) {
   const asset = assetFor(manifest, platform, arch);
   const baseUrl = downloadBaseUrl
-    ?? `https://github.com/${manifest.repository}/releases/download/${manifest.tag}`;
+    ?? `https://cavi-ai.xyz/downloads/mcp-eval/${manifest.tag}`;
   const assetUrl = `${baseUrl}/${asset.archive}`;
   const checksumUrl = `${assetUrl}.sha256`;
   const npmRoot = path.join(packageRoot, "npm");

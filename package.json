@@ -3,12 +3,11 @@
   "version": "0.9.1",
   "description": "Checksummed native distribution of the MCP Eval CLI",
   "license": "MIT",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/cavi-ai/mcp-eval.git"
+  "homepage": "https://cavi-ai.xyz/products/mcp-eval/",
+  "bugs": {
+    "url": "https://cavi-ai.xyz/about/",
+    "email": "zigzagzig@agentmail.to"
   },
-  "homepage": "https://github.com/cavi-ai/mcp-eval",
-  "bugs": "https://github.com/cavi-ai/mcp-eval/issues",
   "type": "module",
   "bin": {
     "mcpeval": "npm/run.mjs",

@@ -203,7 +203,7 @@ test("Homebrew staging updates the tap formula and index idempotently", async (c
 
 | Formula | Installs | Upstream |
 |---|---|---|
-| \`bobby-browser\` | \`bobby\` | [cavi-ai/bobby-browser](https://github.com/cavi-ai/bobby-browser) |
+| \`bobby-browser\` | \`bobby\` | [cavi-ai/bobby-browser](https://git.cavi-ai.xyz/cavi-ai/bobby-browser) |
 
 Formulae pull checksummed release binaries.
 `);

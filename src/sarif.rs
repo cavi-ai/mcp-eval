@@ -77,7 +77,7 @@ pub fn render_sarif(server: &str, report: &ProbeReport, manifest: &ManifestSourc
             "tool": {
                 "driver": {
                     "name": "mcpeval",
-                    "informationUri": "https://github.com/cavi-ai/mcp-eval",
+                    "informationUri": "https://git.cavi-ai.xyz/cavi-ai/mcp-eval",
                     "version": env!("CARGO_PKG_VERSION"),
                     "rules": all_rules,
                 }
@@ -234,7 +234,7 @@ fn readiness_results(
                     "name": reason,
                     "shortDescription": {"text": format!("MCP server loses readiness points: {reason}")},
                     "help": {"text": hint},
-                    "helpUri": "https://github.com/cavi-ai/mcp-eval/blob/main/docs/mcp-eval/source/pages/guides/readiness-reporting.md",
+                    "helpUri": "https://git.cavi-ai.xyz/cavi-ai/mcp-eval/src/branch/main/docs/mcp-eval/source/pages/guides/readiness-reporting.md",
                 }));
             }
             let tool = check.tool.as_deref();
@@ -269,7 +269,7 @@ fn readiness_results(
                 "id": "readiness/floor",
                 "name": "readiness-floor",
                 "shortDescription": {"text": "MCP server scores under a declared readiness floor"},
-                "helpUri": "https://github.com/cavi-ai/mcp-eval/blob/main/docs/mcp-eval/source/pages/guides/continuous-integration.md",
+                "helpUri": "https://git.cavi-ai.xyz/cavi-ai/mcp-eval/src/branch/main/docs/mcp-eval/source/pages/guides/continuous-integration.md",
             }));
         }
         results.push(serde_json::json!({
@@ -294,7 +294,7 @@ fn rule_for(probe: &str) -> serde_json::Value {
         "id": probe,
         "name": probe,
         "shortDescription": {"text": format!("MCP server fails the {probe} probe")},
-        "helpUri": "https://github.com/cavi-ai/mcp-eval/blob/main/docs/mcp-eval/source/pages/reference/evaluation-dimensions.md",
+        "helpUri": "https://git.cavi-ai.xyz/cavi-ai/mcp-eval/src/branch/main/docs/mcp-eval/source/pages/reference/evaluation-dimensions.md",
     })
 }
 

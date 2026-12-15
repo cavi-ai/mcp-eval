@@ -92,6 +92,11 @@ jobs:
       - name: Reuse the tested binaries in the composite action
         run: echo "$GITHUB_WORKSPACE/target/debug" >>"$GITHUB_PATH"
 
+      - name: Resolve the pinned CodeQL action on Forgejo
+        if: github.server_url != 'https://github.com'
+        run: |
+          sed -i 's|uses: github/codeql-action/|uses: https://github.com/github/codeql-action/|' action.yml
+
       - name: Run the composite action against a clean server
         id: clean
         uses: ./

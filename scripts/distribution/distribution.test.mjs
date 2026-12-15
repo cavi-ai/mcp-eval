@@ -218,7 +218,7 @@ Formulae pull checksummed release binaries.
   );
   assert.match(
     readmeAfterFirst,
-    /\| `mcpeval` \| `mcpeval`, `mcpeval-demo` \| \[cavi-ai\/mcp-eval\]\(https:\/\/github\.com\/cavi-ai\/mcp-eval\) \|/u,
+    /\| `mcpeval` \| `mcpeval`, `mcpeval-demo` \| \[cavi-ai\/mcp-eval\]\(https:\/\/git\.cavi-ai\.xyz\/cavi-ai\/mcp-eval\) \|/u,
   );
 
   assert.deepEqual(await stageHomebrewTap({ sourceRoot: ROOT, tapRoot }), {

@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { lstat, readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+export { RELEASE_REPOSITORY } from "../distribution/verify.mjs";
 
 export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 export const PRODUCT_ID = "mcp-eval";
@@ -30,13 +31,9 @@ function cargoMetadata() {
   const source = readFileSync(path.join(REPO_ROOT, "Cargo.toml"), "utf8");
   const packageSection = tomlSection(source, "[package]");
   const binarySection = tomlSection(source, "[[bin]]");
-  const repository = tomlString(packageSection, "repository")
-    .replace(/^https:\/\/github\.com\//u, "")
-    .replace(/\.git$/u, "");
   return {
     binary: tomlString(binarySection, "name"),
     package: tomlString(packageSection, "name"),
-    repository,
     version: tomlString(packageSection, "version"),
   };
 }
@@ -44,7 +41,6 @@ function cargoMetadata() {
 const CARGO = cargoMetadata();
 export const CLI_BINARY = CARGO.binary;
 export const PACKAGE_ID = CARGO.package;
-export const RELEASE_REPOSITORY = CARGO.repository;
 export const DOCUMENTED_VERSION = CARGO.version;
 export const OUTPUT_REL = `docs/${PRODUCT_ID}/v${DOCUMENTED_VERSION}`;
 

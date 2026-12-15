@@ -14,10 +14,6 @@ function assetFor(manifest, platform, arch) {
   return asset;
 }
 
-export function releaseDownloadBase(tag) {
-  return `https://cavi-ai.xyz/downloads/mcp-eval/${tag}`;
-}
-
 /** Waits before each retry; a failure after the last one is final. */
 const RETRY_DELAYS_MS = [1_000, 3_000];
 
@@ -117,7 +113,8 @@ export async function installRelease({
   retryDelaysMs = RETRY_DELAYS_MS,
 }) {
   const asset = assetFor(manifest, platform, arch);
-  const baseUrl = downloadBaseUrl ?? releaseDownloadBase(manifest.tag);
+  const baseUrl = downloadBaseUrl
+    ?? `https://cavi-ai.xyz/downloads/mcp-eval/${manifest.tag}`;
   const assetUrl = `${baseUrl}/${asset.archive}`;
   const checksumUrl = `${assetUrl}.sha256`;
   const npmRoot = path.join(packageRoot, "npm");

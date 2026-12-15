@@ -42,7 +42,15 @@ jobs:
           node-version: 24.18.1
 
       - name: Set up Rust from rust-toolchain.toml
-        run: rustup show
+        run: |
+          if ! command -v rustup >/dev/null 2>&1; then
+            installer="$RUNNER_TEMP/rustup-init.sh"
+            curl --proto '=https' --tlsv1.2 --retry 3 -fsSL https://sh.rustup.rs -o "$installer"
+            sh "$installer" -y --profile minimal --default-toolchain none --no-modify-path
+            export PATH="$HOME/.cargo/bin:$PATH"
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          fi
+          rustup show
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |

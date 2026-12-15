@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/cavi-ai/mcp-eval/main/docs/mcp-eval.probe-report.schema.json",
+  "$id": "https://git.cavi-ai.xyz/cavi-ai/mcp-eval/raw/branch/main/docs/mcp-eval.probe-report.schema.json",
   "title": "mcpeval.probe-report/v2",
   "description": "Deterministic, share-safe probe report emitted by `mcpeval probe --format json` and `mcpeval score --format json`. `gate` counts the manifest cases; `readiness` is the score under an mcpeval readiness standard. Version 2 grows only by optional fields, so unknown properties are allowed. Retrieve with: mcpeval schema report",
   "type": "object",

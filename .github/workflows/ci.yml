@@ -41,6 +41,13 @@ jobs:
         with:
           node-version: 24.18.1
 
+      - name: Install Ruby for the Homebrew formula check
+        run: |
+          if ! command -v ruby >/dev/null 2>&1; then
+            sudo apt-get update -q
+            sudo apt-get install -yq --no-install-recommends ruby
+          fi
+
       - name: Set up Rust from rust-toolchain.toml
         run: |
           if ! command -v rustup >/dev/null 2>&1; then

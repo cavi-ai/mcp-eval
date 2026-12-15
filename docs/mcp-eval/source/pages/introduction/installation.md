@@ -1,21 +1,11 @@
 # Installation
 
-MCP Eval {{PRODUCT_VERSION}} ships the `mcpeval` and `mcpeval-demo` binaries. On Apple Silicon and Linux x64, use the CAVI Homebrew tap:
+MCP Eval {{PRODUCT_VERSION}} installs the `mcpeval` and `mcpeval-demo` binaries from Homebrew, npm, or crates.io:
 
 ```sh
-brew tap cavi-ai/tap https://cavi-ai.xyz/git/homebrew-tap.git
 brew install cavi-ai/tap/mcpeval
-```
-
-On other platforms, install from crates.io with Rust and Cargo:
-
-```sh
+npm install --global @cavi-ai/mcp-eval
 cargo install mcpeval --locked
-```
-
-Check the installed version:
-
-```sh
 mcpeval --version
 ```
 
@@ -26,8 +16,9 @@ cargo build --release
 ./target/release/mcpeval --version
 ```
 
-Homebrew checks the archive against the SHA-256 pinned in the tap. The npm
-package for 0.9.1 depends on release archives that are currently unavailable.
+Homebrew (macOS and Linux, x64/arm64) and npm (also Windows x64) install the
+prebuilt GitHub release archive after checking its pinned SHA-256. The
+archives and their checksums are also on the release page.
 
 Set `MCPEVAL_HOME` when you want a capture root other than the default:
 

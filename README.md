@@ -10,16 +10,13 @@ MCP Eval turns recurring tool errors from real sessions into findings you can re
 
 ## Try it
 
-Install with Homebrew on Apple Silicon or Linux x64:
+Install the CLI with one of these package managers:
 
 ```sh
-brew tap cavi-ai/tap https://cavi-ai.xyz/git/homebrew-tap.git
 brew install cavi-ai/tap/mcpeval
-```
-
-On other platforms, install from crates.io:
-
-```sh
+# or
+npm install --global @cavi-ai/mcp-eval
+# or
 cargo install mcpeval --locked
 ```
 

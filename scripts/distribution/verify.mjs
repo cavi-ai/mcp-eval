@@ -6,7 +6,6 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { releaseDownloadBase } from "../../npm/install.mjs";
 
 const MODULE_PATH = fileURLToPath(import.meta.url);
 const DEFAULT_ROOT = path.resolve(path.dirname(MODULE_PATH), "../..");
@@ -33,6 +32,10 @@ function compareSemver(left, right) {
     if (a[index] !== b[index]) return a[index] < b[index] ? -1 : 1;
   }
   return 0;
+}
+
+function releaseUrl(manifest, asset) {
+  return `https://github.com/${manifest.repository}/releases/download/${manifest.tag}/${asset.archive}`;
 }
 
 export function verifyChecksumCompanion(text, asset) {
@@ -95,9 +98,8 @@ function git(root, ...args) {
 }
 
 async function verifyOnline(manifest) {
-  const baseUrl = releaseDownloadBase(manifest.tag);
   for (const asset of Object.values(manifest.assets)) {
-    const url = `${baseUrl}/${asset.archive}`;
+    const url = releaseUrl(manifest, asset);
     const checksumResponse = await fetch(`${url}.sha256`);
     assert.equal(checksumResponse.status, 200, `missing checksum companion: ${asset.archive}`);
     verifyChecksumCompanion(await checksumResponse.text(), asset);

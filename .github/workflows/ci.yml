@@ -43,7 +43,13 @@ jobs:
 
       - name: Set up Rust from rust-toolchain.toml
         run: rustup show
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
 
       - name: Version, format, and lint
         run: |

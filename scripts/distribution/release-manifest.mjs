@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { TARGETS, verifyChecksumCompanion } from "./verify.mjs";
+import { RELEASE_REPOSITORY, TARGETS, verifyChecksumCompanion } from "./verify.mjs";
 
 const MODULE_PATH = fileURLToPath(import.meta.url);
 const DEFAULT_ROOT = path.resolve(path.dirname(MODULE_PATH), "../..");
@@ -22,8 +22,6 @@ export async function buildReleaseManifest({ dist, tag, commit, root = DEFAULT_R
   assert.ok(version, `release tag must be vX.Y.Z: ${tag}`);
   assert.match(commit, COMMIT, "release commit must be a full lowercase SHA");
   const npmPackage = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
-  const repository = /github\.com\/([^/]+\/[^/.]+)/u.exec(npmPackage.repository?.url ?? "")?.[1];
-  assert.ok(repository, "package.json repository.url must name the GitHub repository");
 
   const assets = {};
   for (const [key, [target, extension]] of Object.entries(TARGETS)) {
@@ -33,7 +31,7 @@ export async function buildReleaseManifest({ dist, tag, commit, root = DEFAULT_R
     verifyChecksumCompanion(await readFile(path.join(dist, `${archive}.sha256`), "utf8"), asset);
     assets[key] = asset;
   }
-  return { schemaVersion: 1, package: npmPackage.name, repository, version, tag, commit, assets };
+  return { schemaVersion: 1, package: npmPackage.name, repository: RELEASE_REPOSITORY, version, tag, commit, assets };
 }
 
 function value(args, flag) {

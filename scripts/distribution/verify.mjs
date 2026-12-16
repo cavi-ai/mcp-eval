@@ -11,6 +11,7 @@ const MODULE_PATH = fileURLToPath(import.meta.url);
 const DEFAULT_ROOT = path.resolve(path.dirname(MODULE_PATH), "../..");
 const SHA256 = /^[a-f0-9]{64}$/u;
 const COMMIT = /^[a-f0-9]{40}$/u;
+export const RELEASE_REPOSITORY = "cavi-ai/mcp-eval";
 export const TARGETS = {
   "darwin-arm64": ["aarch64-apple-darwin", "tar.gz"],
   "darwin-x64": ["x86_64-apple-darwin", "tar.gz"],
@@ -52,7 +53,7 @@ export function renderFormula(manifest) {
 # Validated against distribution/release.json by scripts/distribution/verify.mjs.
 class Mcpeval < Formula
   desc "Privacy-preserving MCP friction capture and deterministic evaluation"
-  homepage "https://github.com/cavi-ai/mcp-eval"
+  homepage "https://git.cavi-ai.xyz/cavi-ai/mcp-eval"
   license "MIT"
 
   on_macos do
@@ -119,7 +120,7 @@ export async function verifyDistribution({ root = DEFAULT_ROOT, gitRoot = root, 
 
   assert.equal(manifest.schemaVersion, 1);
   assert.equal(manifest.package, "@cavi-ai/mcp-eval");
-  assert.equal(manifest.repository, "cavi-ai/mcp-eval");
+  assert.equal(manifest.repository, RELEASE_REPOSITORY);
   assert.equal(manifest.tag, `v${manifest.version}`);
   assert.match(manifest.commit, COMMIT);
   assert.equal(npmPackage.name, manifest.package);

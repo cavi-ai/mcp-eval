@@ -4,7 +4,7 @@
 # Validated against distribution/release.json by scripts/distribution/verify.mjs.
 class Mcpeval < Formula
   desc "Privacy-preserving MCP friction capture and deterministic evaluation"
-  homepage "https://git.cavi-ai.xyz/cavi-ai/mcp-eval"
+  homepage "https://github.com/cavi-ai/mcp-eval"
   license "MIT"
 
   on_macos do

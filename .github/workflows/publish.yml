@@ -12,11 +12,16 @@ concurrency:
 
 jobs:
   publish-npm:
-    # release.json comes from release-binaries, which still uses the GitHub CLI.
-    if: vars.RELEASE_AUTOMATION == 'true'
-    runs-on: linux-x64
+    runs-on: ubuntu-latest
+    # Named in the npm trusted publisher, so it is part of the OIDC subject
+    # claim npm matches against — not decoration. Removing it changes the claim
+    # to a repo-level subject and npm rejects the exchange.
+    environment: production
     permissions:
       contents: read
+      # The whole of the publish credential: npm exchanges this OIDC token for a
+      # short-lived publish grant. No npm token is stored in this repository.
+      id-token: write
     steps:
       - uses: actions/checkout@v7
         with:
@@ -26,6 +31,8 @@ jobs:
         with:
           node-version: 24.18.1
           registry-url: https://registry.npmjs.org
+      # Trusted publishing needs npm >= 11.5.1; the pinned Node 24.18.1 bundles
+      # 11.16.0, so npm stays pinned with Node rather than floating on @latest.
       - name: Resolve the version to publish
         id: release
         env:
@@ -82,14 +89,18 @@ jobs:
       - name: Dry-run pack
         if: steps.release.outputs.publish == 'true'
         run: npm pack --dry-run
-      # The account requires 2FA on publish, so NPM_TOKEN must be a granular token with 2FA bypass.
+      # No stored npm token: a user token cannot publish here because the
+      # account requires 2FA on publish, and a one-time password cannot be held
+      # by CI. OIDC is the way this package publishes from Actions.
+      #
+      # The trusted publisher on npmjs.com for @cavi-ai/mcp-eval is
+      # cavi-ai / mcp-eval, workflow filename `publish.yml`, environment
+      # `production`. Every one of those is matched exactly against the OIDC
+      # claim: renaming this file, or dropping the `environment:` above, stops
+      # publishing until the trusted publisher is edited to match.
+      #
+      # `--provenance` is explicit: it is documented as automatic under trusted
+      # publishing but is not reliably applied without the flag.
       - name: Publish
         if: steps.release.outputs.publish == 'true'
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          if [[ -z "${NODE_AUTH_TOKEN:-}" ]]; then
-            echo "::error::NPM_TOKEN is required"
-            exit 1
-          fi
-          npm publish --access public
+        run: npm publish --access public --provenance

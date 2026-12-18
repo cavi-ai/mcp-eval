@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const MODULE_PATH = fileURLToPath(import.meta.url);
-const FORMULA_ROW = "| `mcpeval` | `mcpeval`, `mcpeval-demo` | [cavi-ai/mcp-eval](https://git.cavi-ai.xyz/cavi-ai/mcp-eval) |";
+const FORMULA_ROW = "| `mcpeval` | `mcpeval`, `mcpeval-demo` | [cavi-ai/mcp-eval](https://github.com/cavi-ai/mcp-eval) |";
 
 async function readOptional(file) {
   try {

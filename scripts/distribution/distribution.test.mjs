@@ -203,7 +203,7 @@ test("Homebrew staging updates the tap formula and index idempotently", async (c
 
 | Formula | Installs | Upstream |
 |---|---|---|
-| \`bobby-browser\` | \`bobby\` | [cavi-ai/bobby-browser](https://git.cavi-ai.xyz/cavi-ai/bobby-browser) |
+| \`bobby-browser\` | \`bobby\` | [cavi-ai/bobby-browser](https://github.com/cavi-ai/bobby-browser) |
 
 Formulae pull checksummed release binaries.
 `);
@@ -218,7 +218,7 @@ Formulae pull checksummed release binaries.
   );
   assert.match(
     readmeAfterFirst,
-    /\| `mcpeval` \| `mcpeval`, `mcpeval-demo` \| \[cavi-ai\/mcp-eval\]\(https:\/\/git\.cavi-ai\.xyz\/cavi-ai\/mcp-eval\) \|/u,
+    /\| `mcpeval` \| `mcpeval`, `mcpeval-demo` \| \[cavi-ai\/mcp-eval\]\(https:\/\/github\.com\/cavi-ai\/mcp-eval\) \|/u,
   );
 
   assert.deepEqual(await stageHomebrewTap({ sourceRoot: ROOT, tapRoot }), {

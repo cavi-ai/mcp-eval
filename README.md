@@ -2,7 +2,7 @@
 
 **Find the failures your MCP server keeps sending back to agents.**
 
-![A corgi detective catches the same bug in disguise. Catch the repeat offenders. Reproduce the failure. Verify the fix.](assets/mcp-eval-hero.png)
+![A corgi detective catches the same bug in disguise. Catch the repeat offenders. Reproduce the failure. Verify the fix.](https://cavi-ai.xyz/docs-assets/mcp-eval/2cbeff92f117fdbf6d56cdcbf31b2130b5f6342e/assets/mcp-eval-hero.png)
 
 [![npm weekly downloads](https://img.shields.io/npm/dw/@cavi-ai/mcp-eval?label=npm%20downloads%2Fweek)](https://www.npmjs.com/package/@cavi-ai/mcp-eval)
 

@@ -115,6 +115,182 @@ fn streamable_http_supports_json_and_sse_responses() {
     exercise(true);
 }
 
+fn write_chunk(stream: &mut TcpStream, data: &str) {
+    write!(stream, "{:x}\r\n{data}\r\n", data.len()).unwrap();
+    stream.flush().unwrap();
+}
+
+#[test]
+fn observing_sse_answers_sampling_before_the_tool_result() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}/mcp", listener.local_addr().unwrap());
+    let server = std::thread::spawn(move || {
+        for _ in 0..3 {
+            let (mut stream, _) = listener.accept().unwrap();
+            let (_, request) = read_request(&stream);
+            if request.get("id").is_none() {
+                stream
+                    .write_all(
+                        b"HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                    )
+                    .unwrap();
+                continue;
+            }
+            match request["method"].as_str().unwrap() {
+                "initialize" => {
+                    let result = json!({
+                        "protocolVersion":"2025-06-18","capabilities":{"tools":{}},
+                        "serverInfo":{"name":"fixture","version":"1"}
+                    });
+                    let response = json!({"jsonrpc":"2.0","id":request["id"],"result":result});
+                    let body = response.to_string();
+                    write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    )
+                    .unwrap();
+                }
+                "tools/call" => {
+                    let sub = json!({
+                        "jsonrpc":"2.0","id":"sub-1","method":"sampling/createMessage",
+                        "params":{"messages":[{"role":"user","content":{"type":"text","text":"summarize"}}],"maxTokens":8}
+                    });
+                    write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
+                    )
+                    .unwrap();
+                    write_chunk(&mut stream, &format!("data: {sub}\n\n"));
+                    let (mut reply_stream, _) = listener.accept().unwrap();
+                    let (_, reply) = read_request(&reply_stream);
+                    reply_stream
+                        .write_all(b"HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                        .unwrap();
+                    assert_eq!(reply["result"]["model"], "mcpeval-stub");
+                    let done = json!({
+                        "jsonrpc":"2.0","id":request["id"],
+                        "result":{"content":[{"type":"text","text":"sampled"}],"structuredContent":{"ok":true}}
+                    });
+                    write_chunk(&mut stream, &format!("data: {done}\n\n"));
+                    write_chunk(&mut stream, "");
+                }
+                _ => panic!("unexpected method {}", request["method"]),
+            }
+        }
+    });
+    let mut client = HttpMcpClient::connect(&endpoint, false).unwrap();
+    client
+        .initialize_with_capabilities(&json!({"sampling":{}}))
+        .unwrap();
+    let (response, requests) = client
+        .call_tool_observing(
+            "sampled_read",
+            &json!({}),
+            &mut |method, _| {
+                assert_eq!(method, "sampling/createMessage");
+                Some(json!({
+                    "role":"assistant",
+                    "content":{"type":"text","text":"mcpeval sample"},
+                    "model":"mcpeval-stub"
+                }))
+            },
+            3,
+        )
+        .unwrap();
+    match response {
+        ToolResponse::Success(value) => assert_eq!(value["structuredContent"]["ok"], true),
+        ToolResponse::Error { .. } => panic!("sampling call failed"),
+    }
+    assert_eq!(requests, 1);
+    server.join().unwrap();
+}
+
+#[test]
+fn observing_sse_fails_when_sub_requests_exceed_the_bound() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}/mcp", listener.local_addr().unwrap());
+    let server = std::thread::spawn(move || {
+        for _ in 0..3 {
+            let (mut stream, _) = listener.accept().unwrap();
+            let (_, request) = read_request(&stream);
+            if request.get("id").is_none() {
+                stream
+                    .write_all(
+                        b"HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                    )
+                    .unwrap();
+                continue;
+            }
+            match request["method"].as_str().unwrap() {
+                "initialize" => {
+                    let result = json!({
+                        "protocolVersion":"2025-06-18","capabilities":{"tools":{}},
+                        "serverInfo":{"name":"fixture","version":"1"}
+                    });
+                    let response = json!({"jsonrpc":"2.0","id":request["id"],"result":result});
+                    let body = response.to_string();
+                    write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    )
+                    .unwrap();
+                }
+                "tools/call" => {
+                    write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
+                    )
+                    .unwrap();
+                    let first = json!({
+                        "jsonrpc":"2.0","id":"sub-0","method":"sampling/createMessage",
+                        "params":{"messages":[{"role":"user","content":{"type":"text","text":"summarize"}}],"maxTokens":8}
+                    });
+                    write_chunk(&mut stream, &format!("data: {first}\n\n"));
+                    let (mut reply_stream, _) = listener.accept().unwrap();
+                    let _ = read_request(&reply_stream);
+                    reply_stream
+                        .write_all(
+                            b"HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                        )
+                        .unwrap();
+                    let second = json!({
+                        "jsonrpc":"2.0","id":"sub-1","method":"sampling/createMessage",
+                        "params":{"messages":[{"role":"user","content":{"type":"text","text":"summarize"}}],"maxTokens":8}
+                    });
+                    write_chunk(&mut stream, &format!("data: {second}\n\n"));
+                    write_chunk(&mut stream, "");
+                }
+                _ => panic!("unexpected method {}", request["method"]),
+            }
+        }
+    });
+    let mut client = HttpMcpClient::connect(&endpoint, false).unwrap();
+    client
+        .initialize_with_capabilities(&json!({"sampling":{}}))
+        .unwrap();
+    let error = client
+        .call_tool_observing(
+            "sampled_read",
+            &json!({}),
+            &mut |_, _| {
+                Some(json!({
+                    "role":"assistant",
+                    "content":{"type":"text","text":"mcpeval sample"},
+                    "model":"mcpeval-stub"
+                }))
+            },
+            1,
+        )
+        .unwrap_err();
+    assert!(
+        format!("{error:#}").contains("more sub-requests"),
+        "{error:#}"
+    );
+    server.join().unwrap();
+}
+
 #[test]
 fn endpoint_policy_is_local_and_credential_free_by_default() {
     assert!(HttpMcpClient::connect("http://127.0.0.1:1/mcp", false).is_ok());

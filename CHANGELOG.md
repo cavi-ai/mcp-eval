@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- `mcpeval serve` `list_findings` advertises finding items as objects so the catalog stays within the context score floor. `get_finding` still advertises the full Finding schema.
 - `mcpeval serve` returns 400 when `Content-Length` is not an integer.
 
 ### Changed

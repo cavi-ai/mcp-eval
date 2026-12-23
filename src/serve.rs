@@ -429,7 +429,7 @@ fn output_schema(name: &str) -> Value {
         "list_findings" => json!({
             "type": "object",
             "required": ["findings"],
-            "properties": {"findings": {"type": "array", "items": finding_schema()}},
+            "properties": {"findings": {"type": "array", "items": {"type": "object"}}},
             "additionalProperties": false
         }),
         "get_finding" => finding_schema(),

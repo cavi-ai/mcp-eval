@@ -4,6 +4,16 @@
 
 ### Fixed
 
+- `mcpeval serve` returns 400 when `Content-Length` is not an integer.
+
+### Changed
+- `mcpeval serve` `run_probe` rejects unknown arguments, including `allow_mutation` and `allow_remote_http`.
+- `mcpeval serve` `list_findings` and `get_finding` return Finding JSON in `structuredContent`, matching `mcpeval findings --format json`, and keep a text content block. `structuredContent.text` is no longer returned for these two tools.
+
+### Added
+
+- `mcpeval fleet --confirm-read-only` attests that unannotated tools are read-only, so the standard battery calls them. The default remains unattested.
+- `mcpeval serve` `run_probe` accepts `confirm_read_only`, `skip_tools`, and inline `arguments`, matching the CLI standard-battery rules. Mutation and remote HTTP stay disabled.
 - Streamable HTTP sampling and elicitation probes answer server sub-requests with the same stub replies as stdio, including servers that wait for the reply POST before finishing the tool call.
 - `mcpeval serve` returns HTTP 503 when the worker queue is full.
 

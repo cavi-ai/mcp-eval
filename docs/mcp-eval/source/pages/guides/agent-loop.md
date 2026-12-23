@@ -33,8 +33,11 @@ are listed and callable only with `--allow-spawn`.
 
 `list_findings`, `get_finding`, and `get_readiness_trends` serve only what
 `mcpeval findings --format json` and `mcpeval trends` would print. They are
-annotated read-only and idempotent. `list_findings` returns no findings before
-the first `mcpeval index`; a corrupt or incomplete index is a tool error.
+annotated read-only and idempotent. `list_findings` returns those finding
+objects in `structuredContent.findings`; `get_finding` returns the finding
+object in `structuredContent`. Both keep a text content block. `list_findings`
+returns no findings before the first `mcpeval index`; a corrupt or incomplete
+index is a tool error.
 
 `record_annotation` takes an `event_id` or unambiguous legacy `(session, seq)`
 coordinates, a kind from the fixed set, and a note of at most 240 characters
@@ -47,8 +50,9 @@ before a store is shared. The tool is annotated as a non-idempotent local write.
 
 - `run_probe` runs the deterministic battery against any server with an inline
   manifest and returns the full `mcpeval.probe-report/v2` document: per-case
-  verdicts, measurements, and remediation hints. No argument combination
-  enables sandboxed or mutating cases.
+  verdicts, measurements, and remediation hints. It takes `confirm_read_only`,
+  `skip_tools`, and inline `arguments` with the same rules as `mcpeval probe`.
+  No argument combination enables sandboxed or mutating cases.
 - `scaffold` returns the same starter manifest JSON as `mcpeval init` without
   writing files. Candidates are tools annotated `readOnlyHint: true`;
   `confirm_read_only` attests that unannotated tools are read-only and adds
@@ -70,11 +74,11 @@ before a store is shared. The tool is annotated as a non-idempotent local write.
   reset the streak and reopen findings under the usual
   [lifecycle rules](findings-and-verification.md#verification).
 
-The evaluation tools never authorize mutation or remote HTTP. `score` and
-`verify_finding` reject unknown arguments, including attempted authorization
-overrides. The four evaluation tools carry conservative destructive and
-open-world hints; hints describe behavior and never replace `--allow-spawn` or
-grant mutation permission.
+The evaluation tools never authorize mutation or remote HTTP. `run_probe`,
+`score`, and `verify_finding` reject unknown arguments, including attempted
+authorization overrides. The four evaluation tools carry conservative
+destructive and open-world hints; hints describe behavior and never replace
+`--allow-spawn` or grant mutation permission.
 
 ## Results and errors
 

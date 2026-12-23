@@ -208,9 +208,10 @@ fn findings_queries_treat_a_missing_index_as_empty_and_hide_unreadable_ones() {
     let (_, listed) = call(&endpoint, "list_findings", json!({}));
     assert!(listed["result"].get("isError").is_none(), "{listed}");
     assert_eq!(
-        listed["result"]["structuredContent"]["text"],
+        listed["result"]["content"][0]["text"],
         "no findings; run `mcpeval index` and `mcpeval promote` first"
     );
+    assert_eq!(listed["result"]["structuredContent"]["findings"], json!([]));
     let (_, missing) = call(
         &endpoint,
         "get_finding",
@@ -302,6 +303,107 @@ fn invalid_tool_arguments_return_a_tool_error_naming_the_path_without_values() {
     );
     assert_eq!(status, 200);
     assert_eq!(tool_error(&response), "no such finding");
+}
+
+#[test]
+fn list_findings_and_get_finding_return_cli_finding_json() {
+    let dir = home();
+    let id = promoted_finding(&dir);
+    let cli = Command::new(bin())
+        .args(["findings", "--format", "json"])
+        .env("MCPEVAL_HOME", &dir)
+        .output()
+        .unwrap();
+    assert!(
+        cli.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cli.stderr)
+    );
+    let cli_findings: Value = serde_json::from_slice(&cli.stdout).unwrap();
+    assert_eq!(cli_findings[0]["finding_id"], id, "{cli_findings}");
+
+    let (_server, port) = start_serve(&dir, &[]);
+    let endpoint = format!("http://127.0.0.1:{port}/mcp");
+    let (_, listed) = call(&endpoint, "list_findings", json!({}));
+    assert!(listed["result"].get("isError").is_none(), "{listed}");
+    assert_eq!(
+        listed["result"]["structuredContent"]["findings"], cli_findings,
+        "{listed}"
+    );
+    let listed_text = listed["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(listed_text.contains(&id), "{listed_text}");
+
+    let (_, detail) = call(&endpoint, "get_finding", json!({"finding_id": id}));
+    assert!(detail["result"].get("isError").is_none(), "{detail}");
+    assert_eq!(
+        detail["result"]["structuredContent"], cli_findings[0],
+        "{detail}"
+    );
+    let detail_text = detail["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(detail_text.contains(&id), "{detail_text}");
+    assert!(detail_text.contains("hint:"), "{detail_text}");
+
+    for response in [&listed, &detail] {
+        let result = &response["result"];
+        let fallback = &result["content"][1];
+        assert_eq!(fallback["type"], "text", "{response}");
+        let decoded: Value = serde_json::from_str(fallback["text"].as_str().unwrap()).unwrap();
+        assert_eq!(decoded, result["structuredContent"], "{response}");
+    }
+}
+
+#[test]
+fn finding_tools_keep_cli_json_when_repro_is_a_scalar_shape() {
+    let dir = home();
+    let id = promoted_finding_with_args(&dir, Value::Null);
+    let cli = Command::new(bin())
+        .args(["findings", "--format", "json"])
+        .env("MCPEVAL_HOME", &dir)
+        .output()
+        .unwrap();
+    assert!(
+        cli.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cli.stderr)
+    );
+    let cli_findings: Value = serde_json::from_slice(&cli.stdout).unwrap();
+    assert_eq!(cli_findings[0]["finding_id"], id, "{cli_findings}");
+    assert_eq!(cli_findings[0]["repro"], "null", "{cli_findings}");
+
+    let (_server, port) = start_serve(&dir, &[]);
+    let endpoint = format!("http://127.0.0.1:{port}/mcp");
+    let (_, catalog) = raw_call(
+        &endpoint,
+        &json!({"jsonrpc":"2.0","id":1,"method":"tools/list"}),
+    );
+    for (name, arguments) in [
+        ("list_findings", json!({})),
+        ("get_finding", json!({"finding_id": id})),
+    ] {
+        let tool = catalog["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tool| tool["name"] == name)
+            .unwrap();
+        let validator = jsonschema::validator_for(&tool["outputSchema"]).unwrap();
+        let (_, result) = call(&endpoint, name, arguments);
+        let document = &result["result"]["structuredContent"];
+        assert!(
+            validator.is_valid(document),
+            "{name} does not satisfy its output schema: {result}"
+        );
+    }
+    let (_, listed) = call(&endpoint, "list_findings", json!({}));
+    assert_eq!(
+        listed["result"]["structuredContent"]["findings"], cli_findings,
+        "{listed}"
+    );
+    let (_, detail) = call(&endpoint, "get_finding", json!({"finding_id": id}));
+    assert_eq!(
+        detail["result"]["structuredContent"], cli_findings[0],
+        "{detail}"
+    );
 }
 
 #[test]
@@ -565,6 +667,10 @@ fn event_annotations_match_advertised_schema_and_link_only_the_named_call() {
 }
 
 fn promoted_finding(dir: &std::path::Path) -> String {
+    promoted_finding_with_args(dir, json!({}))
+}
+
+fn promoted_finding_with_args(dir: &std::path::Path, args: Value) -> String {
     let mut store = mcpeval::store::Store::open(Some(dir.to_owned())).unwrap();
     for session in ["first", "second"] {
         store
@@ -576,7 +682,7 @@ fn promoted_finding(dir: &std::path::Path) -> String {
                 server: "fixture".into(),
                 method: "tools/call".into(),
                 tool: Some("describe_status".into()),
-                args: Some(json!({})),
+                args: Some(args.clone()),
                 latency_ms: Some(1),
                 outcome: "error".into(),
                 error: Some(mcpeval::record::ErrorInfo {
@@ -1357,4 +1463,20 @@ fn full_serve_queue_returns_503() {
         }
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
+#[test]
+fn invalid_content_length_returns_400() {
+    let dir = home();
+    let (_server, port) = start_serve(&dir, &[]);
+    let body = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#;
+    let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let request = format!(
+        "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nContent-Length: abc\r\nConnection: close\r\n\r\n{body}"
+    );
+    stream.write_all(request.as_bytes()).unwrap();
+
+    let mut response = String::new();
+    stream.read_to_string(&mut response).unwrap();
+    let (headers, body) = response.split_once("\r\n\r\n").unwrap();
+    assert!(headers.starts_with("HTTP/1.1 400 "), "{headers}");
+    assert_eq!(body, r#"{"error":"invalid request"}"#);
 }

@@ -342,6 +342,14 @@ fn list_findings_and_get_finding_return_cli_finding_json() {
     let detail_text = detail["result"]["content"][0]["text"].as_str().unwrap();
     assert!(detail_text.contains(&id), "{detail_text}");
     assert!(detail_text.contains("hint:"), "{detail_text}");
+
+    for response in [&listed, &detail] {
+        let result = &response["result"];
+        let fallback = &result["content"][1];
+        assert_eq!(fallback["type"], "text", "{response}");
+        let decoded: Value = serde_json::from_str(fallback["text"].as_str().unwrap()).unwrap();
+        assert_eq!(decoded, result["structuredContent"], "{response}");
+    }
 }
 
 #[test]

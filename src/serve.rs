@@ -525,10 +525,7 @@ fn handle_call(message: &Value, server: &Server) -> anyhow::Result<Value> {
                 })
                 .collect();
             let text = format_findings(&selected);
-            Ok(json!({
-                "content": [{"type": "text", "text": text}],
-                "structuredContent": {"findings": selected},
-            }))
+            Ok(finding_result(&text, &json!({"findings": selected})))
         }
         "get_finding" => {
             let wanted = arguments
@@ -548,10 +545,7 @@ fn handle_call(message: &Value, server: &Server) -> anyhow::Result<Value> {
                 bail!("no such finding");
             };
             let text = format_finding_detail(finding);
-            Ok(json!({
-                "content": [{"type": "text", "text": text}],
-                "structuredContent": finding,
-            }))
+            Ok(finding_result(&text, finding))
         }
         "get_readiness_trends" => {
             let points = crate::trends::load(root, 10)?;
@@ -876,6 +870,16 @@ fn finding_id_of(finding: &Value) -> &str {
 
 fn text_result(text: &str) -> Value {
     json!({"content": [{"type": "text", "text": text}], "structuredContent": {"text": text}})
+}
+
+fn finding_result(text: &str, document: &Value) -> Value {
+    json!({
+        "content": [
+            {"type": "text", "text": text},
+            {"type": "text", "text": document.to_string()},
+        ],
+        "structuredContent": document,
+    })
 }
 
 fn format_findings(findings: &[Value]) -> String {

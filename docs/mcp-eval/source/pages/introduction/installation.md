@@ -18,7 +18,9 @@ cargo build --release
 
 Homebrew (macOS and Linux, x64/arm64) and npm (also Windows x64) install the
 prebuilt GitHub release archive after checking its pinned SHA-256. The
-archives and their checksums are also on the release page.
+archives and their checksums are also on the release page. The Linux arm64
+archive requires glibc 2.39 or newer. On older Linux arm64 distributions, use
+the Cargo installation to build locally.
 
 Set `MCPEVAL_HOME` when you want a capture root other than the default:
 

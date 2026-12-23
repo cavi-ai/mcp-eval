@@ -4,6 +4,14 @@ These pages describe MCP Eval {{PRODUCT_VERSION}}, released from tag `{{RELEASE_
 
 MCP Eval is under active development. Before 1.0, the CLI, on-disk schema, and manifest format may change. Keep manifests with the release that validates them and review the repository changelog before upgrading.
 
+## Upgrading to 0.10.0
+
+`list_findings` and `get_finding` return Finding JSON in `structuredContent`.
+Clients that used `structuredContent.text` can read the text content block.
+
+Regenerate readiness baselines with 0.10.0. Readiness comparisons require
+matching measurement profiles, including the evaluator version.
+
 ## Upgrading to 0.9.0
 
 Readiness uses `mcpeval-standard/3`; scores under `mcpeval-standard/2` are
@@ -22,8 +30,8 @@ carry a `Bearer` challenge and protected resource metadata.
 parameter instead of JSON-RPC `-32602`. New commands: `mcpeval fleet` and
 `mcpeval friction`.
 
-The bundled corpus is collected with 0.9.0 under `mcpeval-standard/3`, so
-reports with the default measurement profile place readiness again.
+The 0.9.0 release bundled a corpus collected with that evaluator under
+`mcpeval-standard/3`.
 
 ## Upgrading to 0.8.0
 

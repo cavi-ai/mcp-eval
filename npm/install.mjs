@@ -7,6 +7,10 @@ import { fileURLToPath } from "node:url";
 const MODULE_PATH = fileURLToPath(import.meta.url);
 const DEFAULT_PACKAGE_ROOT = path.resolve(path.dirname(MODULE_PATH), "..");
 
+export function releaseUrl(manifest, asset) {
+  return `https://github.com/${manifest.repository}/releases/download/${manifest.tag}/${asset.archive}`;
+}
+
 function assetFor(manifest, platform, arch) {
   const key = `${platform}-${arch}`;
   const asset = manifest.assets?.[key];
@@ -113,9 +117,9 @@ export async function installRelease({
   retryDelaysMs = RETRY_DELAYS_MS,
 }) {
   const asset = assetFor(manifest, platform, arch);
-  const baseUrl = downloadBaseUrl
-    ?? `https://cavi-ai.xyz/downloads/mcp-eval/${manifest.tag}`;
-  const assetUrl = `${baseUrl}/${asset.archive}`;
+  const assetUrl = downloadBaseUrl == null
+    ? releaseUrl(manifest, asset)
+    : `${downloadBaseUrl}/${asset.archive}`;
   const checksumUrl = `${assetUrl}.sha256`;
   const npmRoot = path.join(packageRoot, "npm");
   const vendorRoot = path.join(npmRoot, "vendor");

@@ -269,6 +269,7 @@ fn run() -> anyhow::Result<()> {
         cli::Command::Shim { .. } => handle_shim(command),
         cli::Command::ShimHttp { .. } => handle_shim_http(command),
         cli::Command::Probe { .. } => handle_probe(command),
+        cli::Command::Conformance { .. } => handle_conformance(command),
         cli::Command::Score { .. } => handle_score(command),
         cli::Command::Fleet { .. } => handle_fleet(command),
         cli::Command::Init { .. } => handle_init(command),
@@ -438,6 +439,40 @@ fn handle_probe(cli_command: cli::Command) -> anyhow::Result<()> {
         }
     }
     exit_for_report(&report);
+    Ok(())
+}
+
+fn handle_conformance(cli_command: cli::Command) -> anyhow::Result<()> {
+    let cli::Command::Conformance {
+        url,
+        allow_remote_http,
+        checks,
+        scenario,
+        format,
+    } = cli_command
+    else {
+        unreachable!("handle_conformance received a different command");
+    };
+
+    let report = match (url, checks) {
+        (Some(url), None) => {
+            mcpeval::conformance::wrap(&url, allow_remote_http, scenario.as_deref())?
+        }
+        (None, Some(path)) => mcpeval::conformance::ingest(&path).map_err(mcpeval::exit::usage)?,
+        (None, None) => {
+            return Err(mcpeval::exit::usage(anyhow::anyhow!(
+                "select --url to wrap the official suite or --checks to ingest checks.json"
+            )));
+        }
+        (Some(_), Some(_)) => unreachable!("clap rejects --url with --checks"),
+    };
+    match format {
+        cli::ConformanceFormat::Text => print!("{}", report.render_text()),
+        cli::ConformanceFormat::Json => println!("{}", serde_json::to_string_pretty(&report)?),
+    }
+    if report.failed() {
+        std::process::exit(mcpeval::exit::VERDICT);
+    }
     Ok(())
 }
 

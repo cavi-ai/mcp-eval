@@ -37,6 +37,15 @@ pub enum ProbeFormat {
 }
 
 #[derive(Clone, Copy, Debug, Default, ValueEnum)]
+pub enum ConformanceFormat {
+    /// One line per official check.
+    #[default]
+    Text,
+    /// Versioned JSON document (`mcpeval.conformance/v1`).
+    Json,
+}
+
+#[derive(Clone, Copy, Debug, Default, ValueEnum)]
 pub enum ScoreFormat {
     /// Readiness, area scores, and each lost point with its hint.
     #[default]
@@ -261,6 +270,28 @@ pub enum Command {
         /// The server command, after `--`.
         #[arg(last = true)]
         cmd: Vec<String>,
+    },
+    /// Run or ingest the official MCP conformance suite. Does not change
+    /// readiness scores.
+    #[command(display_order = 2)]
+    Conformance {
+        /// Streamable HTTP endpoint of a running server. Wrap only.
+        #[arg(long, conflicts_with = "checks")]
+        url: Option<String>,
+        /// Allow an explicitly selected remote HTTPS endpoint.
+        #[arg(long, requires = "url")]
+        allow_remote_http: bool,
+        /// Official `checks.json` file, or a results directory that contains
+        /// one or more `checks.json` files.
+        #[arg(long, conflicts_with = "url")]
+        checks: Option<std::path::PathBuf>,
+        /// One official server scenario. Wrap only; the default is the
+        /// suite's active server suite.
+        #[arg(long, requires = "url")]
+        scenario: Option<String>,
+        /// Output format.
+        #[arg(long, value_enum, default_value_t = ConformanceFormat::Text)]
+        format: ConformanceFormat,
     },
     /// Score a server against mcpeval's standard battery; no manifest.
     #[command(display_order = 2)]

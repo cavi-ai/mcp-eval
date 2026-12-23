@@ -11,6 +11,7 @@ MCP Eval {{PRODUCT_VERSION}} installs the `mcpeval` binary. Use
 | `init` | Scaffolds a manifest from a live server |
 | `guidance` | Compares server instructions with capability-dependent tool catalogs |
 | `compare` | Runs one manifest against several servers side by side |
+| `conformance` | Wraps or reads official MCP conformance checks without changing readiness |
 | `report` | Re-renders a committed report without re-running a server |
 | `diff` | Classifies case movement between two committed reports |
 | `schema` | Prints a published JSON Schema |
@@ -253,6 +254,21 @@ writes a class-specific one-case read-only manifest with argument placeholders.
 `--url <URL>`. Runs one manifest case and updates the finding lifecycle.
 Supports `--manifest <PATH>`, `--allow-mutation`, and `--allow-remote-http` as
 for `probe`.
+
+### `conformance`
+
+`mcpeval conformance --url <URL>` runs
+`npx --yes @modelcontextprotocol/conformance@0.2.0 server` against a live
+Streamable HTTP endpoint and reports the official checks.
+`mcpeval conformance --checks <PATH>` reads a `checks.json` file, or every
+`checks.json` under a results directory. `--format text|json` selects the
+output. A `FAILURE` check, or a wrap run whose suite exits non-zero, exits `1`.
+This command does not change `mcpeval-standard/3` readiness. `--url` uses the
+same loopback and `--allow-remote-http` checks as `probe` for the URL given on
+the command line. `--scenario <NAME>` limits a wrap run to one official server
+scenario. Wrap needs Node `npx` on `PATH`. Missing `npx`, or a wrap run that
+writes no `checks.json` and exits non-zero, exits `3`. Reports include official
+check descriptions and `errorMessage` text.
 
 ## Serve and share
 

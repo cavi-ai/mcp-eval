@@ -1,5 +1,6 @@
 pub mod catalog_contract;
 pub mod compare;
+pub mod conformance;
 pub mod corpus;
 pub mod correlate;
 pub mod description_scan;

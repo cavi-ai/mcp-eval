@@ -268,11 +268,13 @@ fn http_shim_rejects_non_loopback_listeners() {
 fn invalid_content_length_returns_400() {
     let home = std::env::temp_dir().join(format!("mcpeval-shim-http-{}", uuid::Uuid::new_v4()));
     let (_proxy, listen) = start_proxy("http://127.0.0.1:9/mcp", &home);
-    let body = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#;
     let mut stream = TcpStream::connect(&listen).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
     write!(
         stream,
-        "POST /mcp HTTP/1.1\r\nHost: {listen}\r\nContent-Type: application/json\r\nContent-Length: abc\r\nConnection: close\r\n\r\n{body}"
+        "POST /mcp HTTP/1.1\r\nHost: {listen}\r\nContent-Type: application/json\r\nContent-Length: abc\r\nConnection: close\r\n\r\n"
     )
     .unwrap();
     let mut status_line = String::new();

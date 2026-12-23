@@ -12,11 +12,10 @@ use std::time::Instant;
 use anyhow::{bail, Context};
 use serde_json::Value;
 
-use crate::http_client::HttpMcpClient;
 use crate::manifest::ProbeKind;
-use crate::mcp_client::{McpClient, ToolCatalog, ToolDefinition};
+use crate::mcp_client::{ToolCatalog, ToolDefinition};
 use crate::privacy;
-use crate::probe::estimate_tokens;
+use crate::probe::{estimate_tokens, ClientTarget, ProbeClient};
 use crate::tool_arguments::ToolArguments;
 
 const MAX_VERIFIED_TOOLS: usize = 20;
@@ -97,65 +96,31 @@ impl Decision {
     }
 }
 
-enum InitClient {
-    Stdio(McpClient),
-    Http(HttpMcpClient),
+fn connect_session(
+    options: &InitOptions,
+    budget: &crate::evaluation_budget::Budget,
+) -> anyhow::Result<ProbeClient> {
+    let mut target = ClientTarget::new(
+        options.command.clone(),
+        options.http_url.clone(),
+        options.allow_remote_http,
+    )?;
+    target.budget = budget.clone();
+    target.connect(None)
 }
 
-impl InitClient {
-    fn connect(
-        options: &InitOptions,
-        budget: &crate::evaluation_budget::Budget,
-    ) -> anyhow::Result<Self> {
-        budget.check()?;
-        let mut client = match (&options.http_url, options.command.is_empty()) {
-            (None, false) => Self::Stdio(McpClient::spawn(&options.command)?),
-            (Some(endpoint), true) => {
-                Self::Http(HttpMcpClient::connect(endpoint, options.allow_remote_http)?)
-            }
-            (Some(_), false) => bail!("select an HTTP endpoint or a stdio command, not both"),
-            (None, true) => bail!("an HTTP endpoint or stdio command is required"),
-        };
-        match &mut client {
-            Self::Stdio(client) => client.set_evaluation_budget(budget.clone()),
-            Self::Http(client) => client.set_evaluation_budget(budget.clone()),
-        }
-        Ok(client)
-    }
-
-    fn catalog(&mut self) -> anyhow::Result<ToolCatalog> {
-        match self {
-            Self::Stdio(client) => client.list_tools_catalog(),
-            Self::Http(client) => client.list_tools_catalog(),
-        }
-    }
-
-    fn initialize(&mut self) -> anyhow::Result<()> {
-        match self {
-            Self::Stdio(client) => client.initialize(),
-            Self::Http(client) => client.initialize(),
-        }
-    }
-
-    fn capabilities(&self) -> Option<Value> {
-        match self {
-            Self::Stdio(client) => client.capabilities(),
-            Self::Http(client) => client.capabilities(),
-        }
-    }
-
-    /// Read-only smoke call used to verify a candidate case can actually
-    /// succeed before it is written into the manifest. Returns the call's
-    /// latency in milliseconds when it succeeded.
-    fn smoke_call(&mut self, tool: &str, arguments: &Value) -> anyhow::Result<Option<u64>> {
-        let started = Instant::now();
-        let response = match self {
-            Self::Stdio(client) => client.call_tool(tool, arguments),
-            Self::Http(client) => client.call_tool(tool, arguments),
-        }?;
-        let latency_ms = started.elapsed().as_millis() as u64;
-        Ok(matches!(response, crate::mcp_client::ToolResponse::Success(_)).then_some(latency_ms))
-    }
+/// Read-only smoke call used to verify a candidate case can actually
+/// succeed before it is written into the manifest. Returns the call's
+/// latency in milliseconds when it succeeded.
+fn smoke_call(
+    client: &mut ProbeClient,
+    tool: &str,
+    arguments: &Value,
+) -> anyhow::Result<Option<u64>> {
+    let started = Instant::now();
+    let response = client.call_tool(tool, arguments)?;
+    let latency_ms = started.elapsed().as_millis() as u64;
+    Ok(matches!(response, crate::mcp_client::ToolResponse::Success(_)).then_some(latency_ms))
 }
 
 /// `<tool>-<suffix>` when that is a valid case id, else `case-<kind>-<n>`.
@@ -292,7 +257,7 @@ fn decisions(
 
 /// The manifest, and each candidate left without cases with the reason.
 fn scaffold(
-    client: &mut InitClient,
+    client: &mut ProbeClient,
     catalog: &ToolCatalog,
     decisions: &[Decision],
     supplied: Option<&ToolArguments>,
@@ -371,7 +336,7 @@ fn scaffold(
         // The server annotated the candidate read-only or the operator
         // attested it. Only declare calls that were just observed to
         // succeed with these arguments.
-        let Ok(Some(latency_ms)) = client.smoke_call(&tool.name, &arguments) else {
+        let Ok(Some(latency_ms)) = smoke_call(client, &tool.name, &arguments) else {
             let reason = match source {
                 Source::Empty => "the call with {} failed",
                 Source::Supplied => "the call with its --arguments failed",
@@ -463,14 +428,14 @@ fn scaffold(
 /// from.
 fn open(
     options: &InitOptions,
-) -> anyhow::Result<(InitClient, ToolCatalog, crate::evaluation_budget::Budget)> {
+) -> anyhow::Result<(ProbeClient, ToolCatalog, crate::evaluation_budget::Budget)> {
     if !privacy::valid_server(&options.server) {
         bail!("server label is invalid");
     }
     let budget = crate::evaluation_budget::Budget::default();
-    let mut client = InitClient::connect(options, &budget)?;
+    let mut client = connect_session(options, &budget)?;
     client.initialize().context("initializing MCP server")?;
-    let catalog = client.catalog().context("listing tools")?;
+    let catalog = client.list_tools_catalog().context("listing tools")?;
     if catalog.tools.is_empty() {
         bail!("the server declared no tools; there is nothing to scaffold");
     }
@@ -613,9 +578,9 @@ mod tests {
         // startup speed. Deadline behavior has separate short-call coverage.
         let budget =
             crate::evaluation_budget::Budget::new(crate::evaluation_budget::MAX_DURATION, 3);
-        let mut client = InitClient::connect(&options, &budget).unwrap();
+        let mut client = connect_session(&options, &budget).unwrap();
         client.initialize().unwrap();
-        let catalog = client.catalog().unwrap();
+        let catalog = client.list_tools_catalog().unwrap();
         let decisions = decisions(&catalog, true, &[], None).unwrap();
         let error = scaffold(&mut client, &catalog, &decisions, None, &budget).unwrap_err();
         assert!(error

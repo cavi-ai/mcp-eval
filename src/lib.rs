@@ -25,6 +25,7 @@ pub mod lifecycle;
 mod loopback;
 pub mod manifest;
 pub mod mcp_client;
+mod mcp_session;
 pub mod measurement;
 pub mod privacy;
 pub mod probe;

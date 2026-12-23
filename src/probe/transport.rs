@@ -2,6 +2,7 @@
 use super::ProbeOptions;
 use crate::http_client::HttpMcpClient;
 use crate::mcp_client::{McpClient, ToolCatalog, ToolResponse};
+use crate::mcp_session::McpSession;
 use anyhow::bail;
 use serde_json::Value;
 use std::time::Duration;
@@ -133,20 +134,30 @@ impl ClientTarget {
             } => ProbeClient::Http(HttpMcpClient::connect(endpoint, *allow_remote)?),
         };
         client.set_response_timeout(timeout);
-        match &mut client {
-            ProbeClient::Stdio(client) => client.set_evaluation_budget(self.budget.clone()),
-            ProbeClient::Http(client) => client.set_evaluation_budget(self.budget.clone()),
-        }
+        client
+            .session_mut()
+            .set_evaluation_budget(self.budget.clone());
         Ok(client)
     }
 }
 
 impl ProbeClient {
-    pub(crate) fn set_response_timeout(&mut self, timeout: Option<Duration>) {
+    fn session(&self) -> &dyn McpSession {
         match self {
-            Self::Stdio(client) => client.set_response_timeout(timeout),
-            Self::Http(client) => client.set_response_timeout(timeout),
+            Self::Stdio(client) => client,
+            Self::Http(client) => client,
         }
+    }
+
+    fn session_mut(&mut self) -> &mut dyn McpSession {
+        match self {
+            Self::Stdio(client) => client,
+            Self::Http(client) => client,
+        }
+    }
+
+    pub(crate) fn set_response_timeout(&mut self, timeout: Option<Duration>) {
+        self.session_mut().set_response_timeout(timeout);
     }
 
     /// The response timeout the transport applies when none is set.
@@ -158,47 +169,33 @@ impl ProbeClient {
     }
 
     pub(crate) fn initialize(&mut self) -> anyhow::Result<()> {
-        match self {
-            Self::Stdio(client) => client.initialize(),
-            Self::Http(client) => client.initialize(),
-        }
+        self.session_mut().initialize()
     }
 
     pub(crate) fn initialize_with_capabilities(
         &mut self,
         capabilities: &Value,
     ) -> anyhow::Result<Value> {
-        match self {
-            Self::Stdio(client) => client.initialize_with_capabilities(capabilities),
-            Self::Http(client) => client.initialize_with_capabilities(capabilities),
-        }
+        self.session_mut()
+            .initialize_with_capabilities(capabilities)
     }
 
-    pub(super) fn list_tools_catalog(&mut self) -> anyhow::Result<ToolCatalog> {
-        match self {
-            Self::Stdio(client) => client.list_tools_catalog(),
-            Self::Http(client) => client.list_tools_catalog(),
-        }
+    pub(crate) fn list_tools_catalog(&mut self) -> anyhow::Result<ToolCatalog> {
+        self.session_mut().list_tools_catalog()
     }
 
     pub(super) fn discover_tools_catalog(
         &mut self,
     ) -> anyhow::Result<crate::mcp_client::CatalogDiscovery> {
-        match self {
-            Self::Stdio(client) => client.discover_tools_catalog(),
-            Self::Http(client) => client.discover_tools_catalog(),
-        }
+        self.session_mut().discover_tools_catalog()
     }
 
-    pub(super) fn call_tool(
+    pub(crate) fn call_tool(
         &mut self,
         tool: &str,
         arguments: &serde_json::Value,
     ) -> anyhow::Result<ToolResponse> {
-        match self {
-            Self::Stdio(client) => client.call_tool(tool, arguments),
-            Self::Http(client) => client.call_tool(tool, arguments),
-        }
+        self.session_mut().call_tool(tool, arguments)
     }
 
     pub(crate) fn raw_request(
@@ -206,17 +203,11 @@ impl ProbeClient {
         method: &str,
         params: serde_json::Value,
     ) -> anyhow::Result<serde_json::Value> {
-        match self {
-            Self::Stdio(client) => client.raw_request(method, params),
-            Self::Http(client) => client.raw_request(method, params),
-        }
+        self.session_mut().raw_request(method, params)
     }
 
     pub(crate) fn capabilities(&self) -> Option<serde_json::Value> {
-        match self {
-            Self::Stdio(client) => client.capabilities(),
-            Self::Http(client) => client.capabilities(),
-        }
+        self.session().capabilities()
     }
 
     pub(super) fn cancel_tool_call(
@@ -226,25 +217,17 @@ impl ProbeClient {
         reason: &str,
         grace: std::time::Duration,
     ) -> anyhow::Result<crate::mcp_client::CancellationOutcome> {
-        match self {
-            Self::Stdio(client) => client.cancel_tool_call(tool, arguments, reason, grace),
-            Self::Http(client) => client.cancel_tool_call(tool, arguments, reason, grace),
-        }
+        self.session_mut()
+            .cancel_tool_call(tool, arguments, reason, grace)
     }
 
     pub(crate) fn initialize_raw(
         &mut self,
         protocol_version: &str,
     ) -> anyhow::Result<serde_json::Value> {
-        match self {
-            Self::Stdio(client) => client.initialize_raw(protocol_version),
-            Self::Http(client) => {
-                // The HTTP transport routes each handshake through a
-                // fresh POST; the server's session state is untouched
-                // because the negotiated reply is returned verbatim.
-                client.initialize_raw(protocol_version)
-            }
-        }
+        // HTTP routes each handshake through a POST; the negotiated reply
+        // is returned verbatim and session state is left untouched.
+        self.session_mut().initialize_raw(protocol_version)
     }
 
     pub(crate) fn call_tool_observing(
@@ -254,21 +237,12 @@ impl ProbeClient {
         respond: &mut dyn FnMut(&str, &serde_json::Value) -> Option<serde_json::Value>,
         max_server_requests: u64,
     ) -> anyhow::Result<(ToolResponse, u64)> {
-        match self {
-            Self::Stdio(client) => {
-                client.call_tool_observing(tool, arguments, respond, max_server_requests)
-            }
-            Self::Http(client) => {
-                client.call_tool_observing(tool, arguments, respond, max_server_requests)
-            }
-        }
+        self.session_mut()
+            .call_tool_observing(tool, arguments, respond, max_server_requests)
     }
 
     pub(super) fn read_resource(&mut self, uri: &str) -> anyhow::Result<serde_json::Value> {
-        match self {
-            Self::Stdio(client) => client.read_resource(uri),
-            Self::Http(client) => client.read_resource(uri),
-        }
+        self.session_mut().read_resource(uri)
     }
 
     pub(super) fn complete(
@@ -278,12 +252,8 @@ impl ProbeClient {
         argument_name: &str,
         argument_value: &str,
     ) -> anyhow::Result<serde_json::Value> {
-        match self {
-            Self::Stdio(client) => {
-                client.complete(ref_type, ref_uri, argument_name, argument_value)
-            }
-            Self::Http(client) => client.complete(ref_type, ref_uri, argument_name, argument_value),
-        }
+        self.session_mut()
+            .complete(ref_type, ref_uri, argument_name, argument_value)
     }
 
     pub(super) fn wait_for_resource_update(
@@ -291,16 +261,10 @@ impl ProbeClient {
         uri: &str,
         wait: std::time::Duration,
     ) -> bool {
-        match self {
-            Self::Stdio(client) => client.wait_for_resource_update(uri, wait),
-            Self::Http(client) => client.wait_for_resource_update(uri, wait),
-        }
+        self.session_mut().wait_for_resource_update(uri, wait)
     }
 
     pub(super) fn unsubscribe(&mut self, uri: &str) -> anyhow::Result<serde_json::Value> {
-        match self {
-            Self::Stdio(client) => client.unsubscribe(uri),
-            Self::Http(client) => client.unsubscribe(uri),
-        }
+        self.session_mut().unsubscribe(uri)
     }
 }

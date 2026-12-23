@@ -582,61 +582,32 @@ impl McpClient {
     }
 
     pub fn initialize(&mut self) -> anyhow::Result<()> {
-        self.initialize_with_capabilities(&json!({})).map(|_| ())
+        crate::mcp_session::McpSession::initialize(self)
     }
 
     /// Initialize a discovery session with explicit client capabilities.
     /// The reply is returned in memory; instruction prose is never journaled.
     pub fn initialize_with_capabilities(&mut self, capabilities: &Value) -> anyhow::Result<Value> {
-        self.empty_roots = capabilities.get("roots").is_some_and(Value::is_object);
-        let response = self.request(
-            "initialize",
-            json!({
-                "protocolVersion": "2025-06-18",
-                "capabilities": capabilities,
-                "clientInfo": {"name": "mcpeval", "version": env!("CARGO_PKG_VERSION")}
-            }),
-        )?;
-        self.capabilities = response
-            .get("result")
-            .and_then(|result| result.get("capabilities"))
-            .cloned();
-        self.protocol_version = response
-            .get("result")
-            .and_then(|result| result.get("protocolVersion"))
-            .and_then(Value::as_str)
-            .map(str::to_owned);
-        self.notify("notifications/initialized", json!({}))?;
-        Ok(response)
+        crate::mcp_session::McpSession::initialize_with_capabilities(self, capabilities)
     }
 
     pub fn list_tools(&mut self) -> anyhow::Result<Vec<String>> {
-        Ok(self
-            .list_tools_catalog()?
-            .tools
-            .into_iter()
-            .map(|tool| tool.name)
-            .collect())
+        crate::mcp_session::McpSession::list_tools(self)
     }
 
     /// The whole catalog, every page; see [`page_catalog`].
     pub fn list_tools_catalog(&mut self) -> anyhow::Result<ToolCatalog> {
-        page_catalog(|params| self.request("tools/list", params))
-    }
-
-    pub(crate) fn discover_tools_catalog(&mut self) -> anyhow::Result<CatalogDiscovery> {
-        discover_catalog(|params| self.request("tools/list", params))
+        crate::mcp_session::McpSession::list_tools_catalog(self)
     }
 
     pub fn call_tool(&mut self, tool: &str, arguments: &Value) -> anyhow::Result<ToolResponse> {
-        let response = self.request("tools/call", json!({"name": tool, "arguments": arguments}))?;
-        classify_tool_response(&response)
+        crate::mcp_session::McpSession::call_tool(self, tool, arguments)
     }
 
     /// Raw JSON-RPC request for probes that inspect envelope structure
     /// (for example pagination cursors) rather than tool semantics.
     pub fn raw_request(&mut self, method: &str, params: Value) -> anyhow::Result<Value> {
-        self.request(method, params)
+        crate::mcp_session::McpSession::raw_request(self, method, params)
     }
 
     /// Issue a `tools/call` and immediately cancel it, then classify how
@@ -788,12 +759,12 @@ impl McpClient {
     }
 
     pub fn unsubscribe(&mut self, uri: &str) -> anyhow::Result<Value> {
-        self.raw_request("resources/unsubscribe", json!({"uri": uri}))
+        crate::mcp_session::McpSession::unsubscribe(self, uri)
     }
 
     /// Read a resource by URI.
     pub fn read_resource(&mut self, uri: &str) -> anyhow::Result<Value> {
-        self.raw_request("resources/read", json!({"uri": uri}))
+        crate::mcp_session::McpSession::read_resource(self, uri)
     }
 
     /// Issue one `completion/complete` request and return the response
@@ -805,17 +776,12 @@ impl McpClient {
         argument_name: &str,
         argument_value: &str,
     ) -> anyhow::Result<Value> {
-        let reference = if ref_type == "ref/resource" {
-            json!({"type": ref_type, "uri": ref_uri})
-        } else {
-            json!({"type": ref_type, "name": ref_uri})
-        };
-        self.raw_request(
-            "completion/complete",
-            json!({
-                "ref": reference,
-                "argument": {"name": argument_name, "value": argument_value}
-            }),
+        crate::mcp_session::McpSession::complete(
+            self,
+            ref_type,
+            ref_uri,
+            argument_name,
+            argument_value,
         )
     }
 
@@ -1048,6 +1014,68 @@ pub fn classify_tool_response(response: &Value) -> anyhow::Result<ToolResponse> 
         code,
         payload: Value::Object(error.clone()),
     })
+}
+
+impl crate::mcp_session::McpSession for McpClient {
+    fn capabilities(&self) -> Option<Value> {
+        self.capabilities()
+    }
+
+    fn set_response_timeout(&mut self, timeout: Option<Duration>) {
+        self.set_response_timeout(timeout);
+    }
+
+    fn set_evaluation_budget(&mut self, budget: crate::evaluation_budget::Budget) {
+        self.set_evaluation_budget(budget);
+    }
+
+    fn request(&mut self, method: &str, params: Value) -> anyhow::Result<Value> {
+        self.request(method, params)
+    }
+
+    fn notify(&mut self, method: &str, params: Value) -> anyhow::Result<()> {
+        self.notify(method, params)
+    }
+
+    fn capabilities_slot(&mut self) -> &mut Option<Value> {
+        &mut self.capabilities
+    }
+
+    fn protocol_version_slot(&mut self) -> &mut Option<String> {
+        &mut self.protocol_version
+    }
+
+    fn empty_roots_slot(&mut self) -> &mut bool {
+        &mut self.empty_roots
+    }
+
+    fn initialize_raw(&mut self, protocol_version: &str) -> anyhow::Result<Value> {
+        self.initialize_raw(protocol_version)
+    }
+
+    fn cancel_tool_call(
+        &mut self,
+        tool: &str,
+        arguments: &Value,
+        reason: &str,
+        grace: Duration,
+    ) -> anyhow::Result<CancellationOutcome> {
+        self.cancel_tool_call(tool, arguments, reason, grace)
+    }
+
+    fn call_tool_observing(
+        &mut self,
+        tool: &str,
+        arguments: &Value,
+        respond: &mut dyn FnMut(&str, &Value) -> Option<Value>,
+        max_server_requests: u64,
+    ) -> anyhow::Result<(ToolResponse, u64)> {
+        self.call_tool_observing(tool, arguments, respond, max_server_requests)
+    }
+
+    fn wait_for_resource_update(&mut self, uri: &str, wait: Duration) -> bool {
+        self.wait_for_resource_update(uri, wait)
+    }
 }
 
 #[cfg(test)]

@@ -1,5 +1,10 @@
 # Continuous integration
 
+Official MCP conformance can run beside readiness: `mcpeval conformance --url`
+wraps `npx @modelcontextprotocol/conformance server`, and
+`mcpeval conformance --checks` reads a suite `checks.json`. Neither path
+changes the readiness score.
+
 The probe battery is built for CI gating: deterministic verdicts, fixed failure reasons, and a versioned JSON report with no timestamps, sessions, or payloads. The manifest's cases are the gate that sets the exit code; the readiness score comes from mcpeval's standard battery and changes the exit code only through a declared [readiness floor](#readiness-floors).
 
 ## GitHub Actions

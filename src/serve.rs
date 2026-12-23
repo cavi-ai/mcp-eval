@@ -227,16 +227,9 @@ fn get_finding_tool() -> Value {
 fn run_probe_tool() -> Value {
     tool(
         "run_probe",
-        "Run the deterministic, read-only probe battery against an MCP \
-         server and return the full mcpeval.probe-report/v2 document: \
-         per-case verdicts with fixed failure reasons and remediation \
-         hints, measurements, and the readiness score. Mutation is never \
-         authorized through this tool. Provide `manifest` as an inline \
-         JSON manifest object and target the server with `command` (stdio, \
-         split into arguments) or `url` (Streamable HTTP). \
-         `confirm_read_only` attests that unannotated tools are read-only; \
-         `skip_tools` names tools the standard battery never calls; \
-         `arguments` maps tool names to the arguments the battery calls them with.",
+        "Run read-only MCP probes from an inline manifest over stdio or HTTP. \
+         Returns mcpeval.probe-report/v2 with case verdicts, remediation, measurements, \
+         and readiness. Mutation is never authorized.",
         Some(json!({
             "type": "object",
             "additionalProperties": false,
@@ -277,18 +270,9 @@ fn run_probe_tool() -> Value {
 fn scaffold_tool() -> Value {
     tool(
         "scaffold",
-        "Introspect a live MCP server and derive a starter manifest: \
-         discovery/token budgets from measured sizes, catalog pagination, \
-         protocol negotiation, and surface listing when resources or \
-         prompts are declared. Zero-required tools annotated readOnlyHint \
-         are candidates; with `confirm_read_only` true (an attestation that \
-         unannotated tools are read-only) unannotated zero-required tools \
-         are too. Tools annotated destructiveHint or readOnlyHint=false are \
-         never called. Every candidate observed to answer a naive `{}` call \
-         gets schema-guessability, degradation-over-n, latency-budget (from \
-         its measured latency), and output-schema when declared, plus one \
-         contention and one payload-bounds case. Returns the manifest JSON; \
-         nothing is written to disk.",
+        "Inspect a live MCP server and return a starter manifest with discovery budgets, \
+         protocol and catalog cases, and probes for read-only tools that answer `{}`. \
+         Declared destructive or non-read-only tools are never called. Writes no files.",
         Some(json!({
             "type": "object",
             "properties": {
@@ -312,7 +296,7 @@ fn scaffold_tool() -> Value {
 }
 
 fn score_tool() -> Value {
-    tool("score", "Measure readiness using the same standard battery as mcpeval score, without a manifest. Mutation is never authorized. confirm_read_only attests that unannotated tools are read-only; explicit destructive or non-read-only annotations still exclude them.", Some(json!({
+    tool("score", "Return MCP readiness using the mcpeval score battery without a manifest. Mutation is never authorized.", Some(json!({
         "type": "object", "additionalProperties": false,
         "properties": {
             "command": {"type": "array", "items": {"type": "string"}, "description": "stdio server command split into program and arguments."},
@@ -450,13 +434,8 @@ fn is_evaluation(name: &str) -> bool {
 fn record_annotation_tool() -> Value {
     tool(
         "record_annotation",
-        "Record an agent-authored observation about one captured call, \
-         identified by its event_id or legacy (session, seq) from the sanitized journal. \
-         Kind is one of a fixed set; the note is free text bounded to 240 \
-         characters with no control characters. This is the one deliberate \
-         prose channel in the store; every other field is structured \
-         metadata. Sessions are hashed before persistence, exactly as the \
-         `mcpeval annotate` command does.",
+        "Record an observation about a captured call by event_id or by session and seq. \
+         Sessions are hashed before storage, as in mcpeval annotate.",
         Some(json!({
             "type": "object",
             "additionalProperties": false,

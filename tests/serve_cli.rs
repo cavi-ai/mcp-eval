@@ -376,16 +376,57 @@ fn finding_tools_keep_cli_json_when_repro_is_a_scalar_shape() {
         &endpoint,
         &json!({"jsonrpc":"2.0","id":1,"method":"tools/list"}),
     );
+    let tools = catalog["result"]["tools"].as_array().unwrap();
+    let list_schema = &tools
+        .iter()
+        .find(|tool| tool["name"] == "list_findings")
+        .unwrap()["outputSchema"];
+    assert_eq!(
+        list_schema["properties"]["findings"]["items"],
+        json!({"type": "object"}),
+        "{list_schema}"
+    );
+    let get_schema = &tools
+        .iter()
+        .find(|tool| tool["name"] == "get_finding")
+        .unwrap()["outputSchema"];
+    assert_eq!(
+        get_schema["required"],
+        json!([
+            "finding_id",
+            "state",
+            "probe_id",
+            "consecutive_passes",
+            "server",
+            "tool",
+            "err_code",
+            "err_codes",
+            "err_template_id",
+            "failures",
+            "calls",
+            "sessions",
+            "last_seen",
+            "cost",
+            "blast",
+            "rate",
+            "confidence",
+            "recency",
+            "score",
+            "threshold",
+            "severity",
+            "class",
+            "retryable",
+            "hint",
+            "repro"
+        ]),
+        "{get_schema}"
+    );
+    assert_eq!(get_schema["additionalProperties"], false, "{get_schema}");
     for (name, arguments) in [
         ("list_findings", json!({})),
         ("get_finding", json!({"finding_id": id})),
     ] {
-        let tool = catalog["result"]["tools"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|tool| tool["name"] == name)
-            .unwrap();
+        let tool = tools.iter().find(|tool| tool["name"] == name).unwrap();
         let validator = jsonschema::validator_for(&tool["outputSchema"]).unwrap();
         let (_, result) = call(&endpoint, name, arguments);
         let document = &result["result"]["structuredContent"];

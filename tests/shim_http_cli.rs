@@ -265,6 +265,22 @@ fn http_shim_rejects_non_loopback_listeners() {
 }
 
 #[test]
+fn invalid_content_length_returns_400() {
+    let home = std::env::temp_dir().join(format!("mcpeval-shim-http-{}", uuid::Uuid::new_v4()));
+    let (_proxy, listen) = start_proxy("http://127.0.0.1:9/mcp", &home);
+    let body = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#;
+    let mut stream = TcpStream::connect(&listen).unwrap();
+    write!(
+        stream,
+        "POST /mcp HTTP/1.1\r\nHost: {listen}\r\nContent-Type: application/json\r\nContent-Length: abc\r\nConnection: close\r\n\r\n{body}"
+    )
+    .unwrap();
+    let mut status_line = String::new();
+    BufReader::new(stream).read_line(&mut status_line).unwrap();
+    assert!(status_line.starts_with("HTTP/1.1 400 "), "{status_line}");
+}
+
+#[test]
 fn http_shim_records_content_free_markers_for_broken_json() {
     let (upstream, fixture) = broken_upstream_fixture();
     let home = std::env::temp_dir().join(format!("mcpeval-shim-http-{}", uuid::Uuid::new_v4()));

@@ -1,16 +1,16 @@
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::mpsc::{self, TrySendError};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{bail, Context};
 use serde_json::Value;
 
 use crate::correlate::Correlator;
 use crate::fingerprint::Salt;
-use crate::loopback::Provenance;
+use crate::loopback::{read_http_request, HttpReadLimits, HttpReadPolicy, Provenance};
 use crate::store::Store;
 
 const IO_TIMEOUT: Duration = Duration::from_secs(5);
@@ -190,100 +190,21 @@ fn forward(
 }
 
 fn read_request(stream: &mut TcpStream) -> anyhow::Result<IncomingRequest> {
-    let mut reader = BufReader::new(stream);
-    let deadline = Instant::now() + IO_TIMEOUT;
-    let request_line = read_line_bounded(&mut reader, MAX_HEADER_BYTES, deadline)?;
-    let mut parts = request_line.split_whitespace();
-    let method = parts.next().context("HTTP method is missing")?.to_owned();
-    let _path = parts.next().context("HTTP path is missing")?;
-    if parts.next() != Some("HTTP/1.1") || parts.next().is_some() {
-        bail!("unsupported HTTP request line");
-    }
-    let mut headers = Vec::new();
-    let mut provenance = Provenance::default();
-    let mut header_bytes = request_line.len();
-    loop {
-        let line = read_line_bounded(
-            &mut reader,
-            MAX_HEADER_BYTES.saturating_sub(header_bytes),
-            deadline,
-        )?;
-        header_bytes = header_bytes.saturating_add(line.len());
-        if header_bytes > MAX_HEADER_BYTES {
-            bail!("HTTP headers exceeded the size limit");
-        }
-        if line == "\r\n" {
-            break;
-        }
-        let (name, value) = line
-            .trim_end_matches(['\r', '\n'])
-            .split_once(':')
-            .context("HTTP header is invalid")?;
-        if name.is_empty()
-            || name
-                .bytes()
-                .any(|byte| !byte.is_ascii_alphanumeric() && byte != b'-')
-        {
-            bail!("HTTP header name is invalid");
-        }
-        let value = value.trim();
-        if value.bytes().any(|byte| byte.is_ascii_control()) {
-            bail!("HTTP header value is invalid");
-        }
-        provenance.record(name, value);
-        headers.push((name.to_owned(), value.to_owned()));
-    }
-    let content_length = headers
-        .iter()
-        .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
-        .map(|(_, value)| value.parse::<usize>())
-        .transpose()?
-        .unwrap_or(0);
-    if content_length > MAX_BODY_BYTES {
-        bail!("HTTP body exceeded the size limit");
-    }
-    let mut body = vec![0; content_length];
-    reader.read_exact(&mut body)?;
+    let parsed = read_http_request(
+        stream,
+        HttpReadLimits {
+            max_header_bytes: MAX_HEADER_BYTES,
+            max_body_bytes: MAX_BODY_BYTES,
+            timeout: IO_TIMEOUT,
+        },
+        HttpReadPolicy::Shim,
+    )?;
     Ok(IncomingRequest {
-        method,
-        headers,
-        provenance,
-        body,
+        method: parsed.method,
+        headers: parsed.headers,
+        provenance: parsed.provenance,
+        body: parsed.body,
     })
-}
-
-fn read_line_bounded(
-    reader: &mut BufReader<&mut TcpStream>,
-    limit: usize,
-    deadline: Instant,
-) -> anyhow::Result<String> {
-    if limit == 0 {
-        bail!("HTTP headers exceeded the size limit");
-    }
-    let mut bytes = Vec::new();
-    loop {
-        let remaining = deadline
-            .checked_duration_since(Instant::now())
-            .context("HTTP request deadline exceeded")?;
-        reader.get_mut().set_read_timeout(Some(remaining))?;
-        let available = reader.fill_buf()?;
-        if available.is_empty() {
-            bail!("HTTP request ended before the headers were complete");
-        }
-        let consumed = available
-            .iter()
-            .position(|byte| *byte == b'\n')
-            .map_or(available.len(), |index| index + 1);
-        if bytes.len().saturating_add(consumed) > limit {
-            bail!("HTTP headers exceeded the size limit");
-        }
-        let complete = available.get(consumed.saturating_sub(1)) == Some(&b'\n');
-        bytes.extend_from_slice(&available[..consumed]);
-        reader.consume(consumed);
-        if complete {
-            return String::from_utf8(bytes).context("HTTP headers are not UTF-8");
-        }
-    }
 }
 
 fn write_response(

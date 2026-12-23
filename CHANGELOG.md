@@ -8,6 +8,7 @@
 - `mcpeval serve` returns 400 when `Content-Length` is not an integer.
 
 ### Changed
+- `mcpeval serve` and `mcpeval shim-http` share loopback HTTP request parsing. Header limits stay 16 KiB and 64 KiB.
 - `mcpeval serve` `run_probe` rejects unknown arguments, including `allow_mutation` and `allow_remote_http`.
 - `mcpeval serve` `list_findings` and `get_finding` return Finding JSON in `structuredContent`, matching `mcpeval findings --format json`, and keep a text content block. `structuredContent.text` is no longer returned for these two tools.
 

@@ -80,6 +80,7 @@ responses. Before forwarding anything upstream, it refuses:
 - a repeated `Host`, `Origin`, or `Content-Type` (400);
 - a non-loopback `Origin` (403);
 - a missing `Host` (400) or a non-loopback `Host` (403);
+- a first `Content-Length` value that cannot be parsed as a non-negative integer (400);
 - a POST without `Content-Type: application/json` (415).
 
 ## Capture and event identity

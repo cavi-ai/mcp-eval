@@ -398,3 +398,171 @@ fn the_agent_loop_is_native_scaffold_then_run_probe() {
     assert_eq!(stored[0]["kind"], "instruction-divergence");
     assert_eq!(stored[0]["seq"], 42);
 }
+
+fn coverage_reasons(document: &Value, tool: &str) -> Vec<String> {
+    document["readiness"]["areas"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|area| area["checks"].as_array().unwrap())
+        .filter(|check| check["id"] == "coverage.exercised" && check["tool"] == tool)
+        .filter_map(|check| check["reason"].as_str().map(str::to_owned))
+        .collect()
+}
+
+fn probe_manifest() -> Value {
+    json!({
+        "version": 1,
+        "probes": [{
+            "id": "literal-status",
+            "probe": "instruction-fidelity",
+            "tool": "describe_status",
+            "access": "read_only",
+            "arguments": {},
+            "expect": {
+                "outcome": "ok",
+                "required_result_fields": ["status"],
+                "equals": {"status": "ready"}
+            }
+        }]
+    })
+}
+
+#[test]
+fn run_probe_calls_unannotated_tools_only_when_attested() {
+    let dir = home();
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let mut server = Serve(
+        Command::new(bin())
+            .args([
+                "serve",
+                "--listen",
+                &format!("127.0.0.1:{port}"),
+                "--allow-spawn",
+            ])
+            .env("MCPEVAL_HOME", &dir)
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let http = format!("http://127.0.0.1:{port}/mcp");
+    let mut stderr = BufReader::new(server.0.stderr.take().unwrap());
+    let mut announcement = String::new();
+    stderr.read_line(&mut announcement).unwrap();
+    assert!(
+        announcement.contains(&http),
+        "serve did not start: {announcement}"
+    );
+    std::thread::spawn(move || stderr.lines().for_each(drop));
+
+    let clean = "tests/fixtures/probe_clean_server.py";
+    let unattested = call(
+        &http,
+        "run_probe",
+        json!({
+            "manifest": probe_manifest(),
+            "command": ["python3", clean],
+            "server_label": "fixture"
+        }),
+    );
+    assert_eq!(
+        coverage_reasons(&unattested["result"]["structuredContent"], "read_counter"),
+        ["coverage-unannotated"],
+        "{unattested}"
+    );
+
+    let attested = call(
+        &http,
+        "run_probe",
+        json!({
+            "manifest": probe_manifest(),
+            "command": ["python3", clean],
+            "server_label": "fixture",
+            "confirm_read_only": true
+        }),
+    );
+    assert_eq!(
+        unattested["result"]["structuredContent"]["readiness"]["attested_read_only"], false,
+        "{unattested}"
+    );
+    assert_eq!(
+        attested["result"]["structuredContent"]["readiness"]["attested_read_only"], true,
+        "{attested}"
+    );
+    let exercised = attested["result"]["structuredContent"]["readiness"]["areas"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|area| area["checks"].as_array().unwrap())
+        .find(|check| check["id"] == "coverage.exercised" && check["tool"] == "read_counter");
+    assert!(
+        exercised.is_none_or(|check| check["reason"].is_null() && check["score"] == 100),
+        "{attested}"
+    );
+    assert!(
+        coverage_reasons(&attested["result"]["structuredContent"], "read_counter").is_empty(),
+        "{attested}"
+    );
+
+    let skipped = call(
+        &http,
+        "run_probe",
+        json!({
+            "manifest": probe_manifest(),
+            "command": ["python3", clean],
+            "server_label": "fixture",
+            "confirm_read_only": true,
+            "skip_tools": ["read_counter"]
+        }),
+    );
+    assert_eq!(
+        coverage_reasons(&skipped["result"]["structuredContent"], "read_counter"),
+        ["coverage-skipped"],
+        "{skipped}"
+    );
+
+    let arguments = json!({"shared_read": {"port": 49321}});
+    let supplied = call(
+        &http,
+        "run_probe",
+        json!({
+            "manifest": probe_manifest(),
+            "command": ["python3", clean],
+            "server_label": "fixture",
+            "confirm_read_only": true,
+            "arguments": arguments
+        }),
+    );
+    let digest = supplied["result"]["structuredContent"]["readiness"]["measurement_profile"]
+        ["arguments_sha256"]
+        .as_str()
+        .unwrap_or_else(|| panic!("no arguments digest: {supplied}"));
+    assert_eq!(digest.len(), 64, "{supplied}");
+    assert!(
+        !supplied.to_string().contains("49321"),
+        "argument values leaked: {supplied}"
+    );
+
+    let denied = call(
+        &http,
+        "run_probe",
+        json!({
+            "manifest": probe_manifest(),
+            "command": ["python3", clean],
+            "allow_mutation": true
+        }),
+    );
+    assert_eq!(denied["result"]["isError"], true, "{denied}");
+    assert!(
+        denied["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("additionalProperties"),
+        "{denied}"
+    );
+}

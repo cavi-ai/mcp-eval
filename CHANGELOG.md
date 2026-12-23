@@ -16,6 +16,7 @@
 - `mcpeval fleet --confirm-read-only` attests that unannotated tools are read-only, so the standard battery calls them. The default remains unattested.
 - `mcpeval serve` `run_probe` accepts `confirm_read_only`, `skip_tools`, and inline `arguments`, matching the CLI standard-battery rules. Mutation and remote HTTP stay disabled.
 - Streamable HTTP sampling and elicitation probes answer server sub-requests with the same stub replies as stdio, including servers that wait for the reply POST before finishing the tool call.
+- `mcpeval serve` returns HTTP 503 when the worker queue is full.
 
 ## 0.9.1 - 2026-11-23
 

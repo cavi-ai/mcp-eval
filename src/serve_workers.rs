@@ -1,12 +1,15 @@
 //! Bounded connection handling for the loopback MCP service.
-use std::net::{TcpListener, TcpStream};
+use std::io::{self, Read};
+use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
 
 use anyhow::Context;
 
 const WORKERS: usize = 4;
 const QUEUED_CONNECTIONS: usize = 16;
+const DRAIN_TIMEOUT: Duration = Duration::from_millis(25);
 
 struct WorkerPool {
     sender: Option<mpsc::SyncSender<TcpStream>>,
@@ -14,7 +17,10 @@ struct WorkerPool {
 }
 
 impl WorkerPool {
-    fn new(handler: impl Fn(&mut TcpStream) + Send + Sync + 'static) -> anyhow::Result<Self> {
+    fn new(
+        worker_name: &str,
+        handler: impl Fn(&mut TcpStream) + Send + Sync + 'static,
+    ) -> anyhow::Result<Self> {
         let (sender, receiver) = mpsc::sync_channel::<TcpStream>(QUEUED_CONNECTIONS);
         let receiver = Arc::new(Mutex::new(receiver));
         let handler = Arc::new(handler);
@@ -27,7 +33,7 @@ impl WorkerPool {
             let handler = Arc::clone(&handler);
             pool.threads.push(
                 thread::Builder::new()
-                    .name(format!("mcp-http-{index}"))
+                    .name(format!("{worker_name}-{index}"))
                     .spawn(move || loop {
                         // Hold the receiver lock only while taking a connection,
                         // never while processing it or running an evaluation.
@@ -45,16 +51,17 @@ impl WorkerPool {
     }
 
     /// Shed excess connections immediately; never queue unbounded sockets
-    /// or create one thread per incoming connection.
-    fn submit(&self, stream: TcpStream) -> anyhow::Result<bool> {
+    /// or create one thread per incoming connection. A full queue returns
+    /// the rejected stream so the caller can answer before closing it.
+    fn submit(&self, stream: TcpStream) -> anyhow::Result<Option<TcpStream>> {
         match self
             .sender
             .as_ref()
             .context("MCP HTTP workers stopped")?
             .try_send(stream)
         {
-            Ok(()) => Ok(true),
-            Err(mpsc::TrySendError::Full(_)) => Ok(false),
+            Ok(()) => Ok(None),
+            Err(mpsc::TrySendError::Full(stream)) => Ok(Some(stream)),
             Err(mpsc::TrySendError::Disconnected(_)) => anyhow::bail!("MCP HTTP workers stopped"),
         }
     }
@@ -72,10 +79,41 @@ impl Drop for WorkerPool {
 pub(crate) fn run(
     listener: TcpListener,
     handler: impl Fn(&mut TcpStream) + Send + Sync + 'static,
+    overload: impl Fn(&mut TcpStream) -> anyhow::Result<()>,
+    max_rejected_request_bytes: usize,
 ) -> anyhow::Result<()> {
-    let pool = WorkerPool::new(handler)?;
+    let pool = WorkerPool::new("mcp-http", handler)?;
+    let draining = WorkerPool::new("mcp-http-drain", move |stream| {
+        let _ = drain_rejected_request(stream, max_rejected_request_bytes);
+    })?;
     for connection in listener.incoming() {
-        pool.submit(connection.context("accepting MCP connection")?)?;
+        let Some(mut stream) = pool.submit(connection.context("accepting MCP connection")?)? else {
+            continue;
+        };
+        // Send the rejection immediately and let the drain workers handle
+        // pending input. If their queue is full, close after the response.
+        if stream.set_nonblocking(true).is_ok()
+            && overload(&mut stream).is_ok()
+            && stream.shutdown(Shutdown::Write).is_ok()
+        {
+            drop(draining.submit(stream)?);
+        }
+    }
+    Ok(())
+}
+
+fn drain_rejected_request(stream: &mut TcpStream, max_bytes: usize) -> io::Result<()> {
+    // Dropping a connection with unread request bytes can reset the peer
+    // before it reads the response. Bound both drain time and bytes.
+    stream.set_nonblocking(false)?;
+    let deadline = Instant::now() + DRAIN_TIMEOUT;
+    let mut pending = stream.take(max_bytes as u64);
+    let mut buffer = [0; 8192];
+    while let Some(remaining) = deadline.checked_duration_since(Instant::now()) {
+        pending.get_ref().set_read_timeout(Some(remaining))?;
+        if pending.read(&mut buffer)? == 0 {
+            break;
+        }
     }
     Ok(())
 }
@@ -83,9 +121,7 @@ pub(crate) fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Read;
     use std::sync::Condvar;
-    use std::time::Duration;
 
     struct Release(Arc<(Mutex<bool>, Condvar)>);
     impl Drop for Release {
@@ -102,12 +138,12 @@ mod tests {
     }
 
     #[test]
-    fn a_full_queue_closes_excess_connections_and_shutdown_joins_workers() {
+    fn a_full_queue_returns_excess_connections_and_shutdown_joins_workers() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let release = Arc::new((Mutex::new(false), Condvar::new()));
         let gate = Arc::clone(&release);
         let (started, observed) = mpsc::channel();
-        let pool = WorkerPool::new(move |_| {
+        let pool = WorkerPool::new("mcp-http", move |_| {
             started.send(()).unwrap();
             let (lock, wake) = &*gate;
             let mut released = lock.lock().unwrap();
@@ -122,17 +158,19 @@ mod tests {
         let mut clients = Vec::new();
         for _ in 0..WORKERS {
             let (client, server) = connection(&listener);
-            assert!(pool.submit(server).unwrap());
+            assert!(pool.submit(server).unwrap().is_none());
             clients.push(client);
             observed.recv_timeout(Duration::from_secs(2)).unwrap();
         }
         for _ in 0..QUEUED_CONNECTIONS {
             let (client, server) = connection(&listener);
-            assert!(pool.submit(server).unwrap());
+            assert!(pool.submit(server).unwrap().is_none());
             clients.push(client);
         }
         let (mut excess, server) = connection(&listener);
-        assert!(!pool.submit(server).unwrap());
+        let rejected = pool.submit(server).unwrap();
+        assert!(rejected.is_some());
+        drop(rejected);
         excess
             .set_read_timeout(Some(Duration::from_secs(1)))
             .unwrap();

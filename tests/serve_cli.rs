@@ -1400,6 +1400,133 @@ fn forged_cross_origin_run_probe_never_launches_its_command() {
     assert!(!marker.exists(), "the forged request launched its command");
 }
 
+/// Four workers plus sixteen queued connections fill the serve pool.
+/// Incomplete bodies keep those sockets occupied until the request deadline.
+fn hold_serve_queue(port: u16) -> Vec<std::net::TcpStream> {
+    let mut held = Vec::new();
+    for _ in 0..20 {
+        let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        write!(
+            stream,
+            "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n"
+        )
+        .unwrap();
+        stream.flush().unwrap();
+        held.push(stream);
+    }
+    held
+}
+
+fn overload_response(port: u16) -> std::io::Result<(u16, Vec<u8>)> {
+    let mut stream = std::net::TcpStream::connect(("127.0.0.1", port))?;
+    stream.set_read_timeout(Some(std::time::Duration::from_secs(2)))?;
+    stream.set_write_timeout(Some(std::time::Duration::from_secs(2)))?;
+    let mut body = br#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#.to_vec();
+    // A full-size POST leaves request bytes pending when the queue is full.
+    body.resize(1024 * 1024, b' ');
+    let mut request = format!(
+        "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    )
+    .into_bytes();
+    request.extend_from_slice(&body);
+    stream.write_all(&request)?;
+    let mut reader = BufReader::new(stream);
+    let mut status_line = String::new();
+    let read = reader.read_line(&mut status_line)?;
+    if read == 0 {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::UnexpectedEof,
+            "serve closed the excess connection",
+        ));
+    }
+    let status = status_line
+        .split_whitespace()
+        .nth(1)
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, status_line.clone()))?
+        .parse()
+        .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
+    let mut content_length = 0usize;
+    loop {
+        let mut line = String::new();
+        if reader.read_line(&mut line)? == 0 {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::UnexpectedEof,
+                "serve closed the excess connection before the response headers ended",
+            ));
+        }
+        if line == "\r\n" {
+            break;
+        }
+        if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+            content_length = value
+                .trim()
+                .parse()
+                .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
+        }
+    }
+    let mut body = vec![0; content_length];
+    reader.read_exact(&mut body)?;
+    if reader.read(&mut [0])? != 0 {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "serve sent more than the declared response body",
+        ));
+    }
+    Ok((status, body))
+}
+
+#[test]
+fn full_serve_queue_returns_503() {
+    let dir = home();
+    let (_server, port) = start_serve(&dir, &[]);
+    let _held = hold_serve_queue(port);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    loop {
+        match overload_response(port) {
+            Ok((503, body)) => {
+                assert_eq!(body, br#"{"error":"queue full"}"#);
+                break;
+            }
+            Ok((200, _)) => {} // queue not full yet
+            Ok((status, body)) => panic!(
+                "unexpected overload status {status}: {}",
+                String::from_utf8_lossy(&body)
+            ),
+            Err(error) => {
+                if std::time::Instant::now() >= deadline {
+                    panic!("filled serve queue dropped the excess connection: {error}");
+                }
+            }
+        }
+        if std::time::Instant::now() >= deadline {
+            panic!("filled serve queue never returned 503");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+
+    // Keep every write side open. Waiting for each peer's EOF on the accept
+    // loop would take at least 31 drain timeouts before the last response.
+    let mut burst: Vec<_> = (0..32)
+        .map(|_| std::net::TcpStream::connect(("127.0.0.1", port)).unwrap())
+        .collect();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(500);
+    for stream in &mut burst {
+        stream
+            .set_read_timeout(Some(
+                deadline
+                    .checked_duration_since(std::time::Instant::now())
+                    .expect("overload responses exceeded the burst deadline"),
+            ))
+            .unwrap();
+        let mut response = String::new();
+        stream.read_to_string(&mut response).unwrap();
+        let (headers, body) = response.split_once("\r\n\r\n").unwrap();
+        assert!(headers.starts_with("HTTP/1.1 503 "), "{headers}");
+        assert_eq!(body, r#"{"error":"queue full"}"#);
+    }
+}
+
 #[test]
 fn invalid_content_length_returns_400() {
     let dir = home();

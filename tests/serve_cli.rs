@@ -1274,14 +1274,16 @@ fn overload_response(port: u16) -> std::io::Result<(u16, Vec<u8>)> {
     let mut stream = std::net::TcpStream::connect(("127.0.0.1", port))?;
     stream.set_read_timeout(Some(std::time::Duration::from_secs(2)))?;
     stream.set_write_timeout(Some(std::time::Duration::from_secs(2)))?;
-    let body = br#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#;
-    write!(
-        stream,
+    let mut body = br#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#.to_vec();
+    // A full-size POST leaves request bytes pending when the queue is full.
+    body.resize(1024 * 1024, b' ');
+    let mut request = format!(
         "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         body.len()
-    )?;
-    stream.write_all(body)?;
-    stream.flush()?;
+    )
+    .into_bytes();
+    request.extend_from_slice(&body);
+    stream.write_all(&request)?;
     let mut reader = BufReader::new(stream);
     let mut status_line = String::new();
     let read = reader.read_line(&mut status_line)?;
@@ -1300,7 +1302,12 @@ fn overload_response(port: u16) -> std::io::Result<(u16, Vec<u8>)> {
     let mut content_length = 0usize;
     loop {
         let mut line = String::new();
-        reader.read_line(&mut line)?;
+        if reader.read_line(&mut line)? == 0 {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::UnexpectedEof,
+                "serve closed the excess connection before the response headers ended",
+            ));
+        }
         if line == "\r\n" {
             break;
         }
@@ -1313,6 +1320,12 @@ fn overload_response(port: u16) -> std::io::Result<(u16, Vec<u8>)> {
     }
     let mut body = vec![0; content_length];
     reader.read_exact(&mut body)?;
+    if reader.read(&mut [0])? != 0 {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "serve sent more than the declared response body",
+        ));
+    }
     Ok((status, body))
 }
 

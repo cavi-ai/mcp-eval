@@ -18,7 +18,7 @@
 //! are listed and callable only when the operator passes `--allow-spawn`.
 
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
+use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -42,7 +42,6 @@ impl std::fmt::Display for InvalidParams {
 impl std::error::Error for InvalidParams {}
 
 const IO_TIMEOUT: Duration = Duration::from_secs(5);
-const OVERLOAD_IO_TIMEOUT: Duration = Duration::from_millis(25);
 const MAX_BODY_BYTES: usize = 1024 * 1024;
 const MAX_HEADER_BYTES: usize = 16 * 1024;
 
@@ -86,29 +85,9 @@ pub fn run(listen: String, allow_spawn: bool) -> anyhow::Result<()> {
             stream.set_write_timeout(Some(IO_TIMEOUT)).ok();
             let _ = handle_connection(stream, &server);
         },
-        |stream| {
-            let _ = reject_overload(stream);
-        },
+        |stream| write_http(stream, 503, &json!({"error": "queue full"})),
+        MAX_HEADER_BYTES + MAX_BODY_BYTES,
     )
-}
-
-fn reject_overload(stream: &mut TcpStream) -> anyhow::Result<()> {
-    stream.set_write_timeout(Some(OVERLOAD_IO_TIMEOUT))?;
-    write_http(stream, 503, &json!({"error": "queue full"}))?;
-    stream.shutdown(Shutdown::Write)?;
-
-    // Closing with unread request bytes can reset the connection and lose
-    // the response. Bound the drain by size and time on the accept thread.
-    let deadline = Instant::now() + OVERLOAD_IO_TIMEOUT;
-    let mut pending = stream.take((MAX_HEADER_BYTES + MAX_BODY_BYTES) as u64);
-    let mut buffer = [0; 8192];
-    while let Some(remaining) = deadline.checked_duration_since(Instant::now()) {
-        pending.get_ref().set_read_timeout(Some(remaining))?;
-        if pending.read(&mut buffer)? == 0 {
-            break;
-        }
-    }
-    Ok(())
 }
 
 fn handle_connection(stream: &mut TcpStream, server: &Server) -> anyhow::Result<()> {

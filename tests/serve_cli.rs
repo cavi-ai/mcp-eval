@@ -1445,7 +1445,7 @@ fn full_serve_queue_returns_503() {
         match overload_response(port) {
             Ok((503, body)) => {
                 assert_eq!(body, br#"{"error":"queue full"}"#);
-                return;
+                break;
             }
             Ok((200, _)) => {} // queue not full yet
             Ok((status, body)) => panic!(
@@ -1463,6 +1463,29 @@ fn full_serve_queue_returns_503() {
         }
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
+
+    // Keep every write side open. Waiting for each peer's EOF on the accept
+    // loop would take at least 31 drain timeouts before the last response.
+    let mut burst: Vec<_> = (0..32)
+        .map(|_| std::net::TcpStream::connect(("127.0.0.1", port)).unwrap())
+        .collect();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(500);
+    for stream in &mut burst {
+        stream
+            .set_read_timeout(Some(
+                deadline
+                    .checked_duration_since(std::time::Instant::now())
+                    .expect("overload responses exceeded the burst deadline"),
+            ))
+            .unwrap();
+        let mut response = String::new();
+        stream.read_to_string(&mut response).unwrap();
+        let (headers, body) = response.split_once("\r\n\r\n").unwrap();
+        assert!(headers.starts_with("HTTP/1.1 503 "), "{headers}");
+        assert_eq!(body, r#"{"error":"queue full"}"#);
+    }
+}
+
 #[test]
 fn invalid_content_length_returns_400() {
     let dir = home();

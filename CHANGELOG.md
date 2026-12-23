@@ -9,6 +9,9 @@
 ### Changed
 
 - `mcpeval serve` `run_probe` rejects unknown arguments, including `allow_mutation` and `allow_remote_http`.
+### Fixed
+
+- Streamable HTTP sampling and elicitation probes answer server sub-requests with the same stub replies as stdio, including servers that wait for the reply POST before finishing the tool call.
 
 ## 0.9.1 - 2026-11-23
 

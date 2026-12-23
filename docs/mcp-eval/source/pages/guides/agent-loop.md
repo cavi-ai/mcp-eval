@@ -47,8 +47,9 @@ before a store is shared. The tool is annotated as a non-idempotent local write.
 
 - `run_probe` runs the deterministic battery against any server with an inline
   manifest and returns the full `mcpeval.probe-report/v2` document: per-case
-  verdicts, measurements, and remediation hints. No argument combination
-  enables sandboxed or mutating cases.
+  verdicts, measurements, and remediation hints. It takes `confirm_read_only`,
+  `skip_tools`, and inline `arguments` with the same rules as `mcpeval probe`.
+  No argument combination enables sandboxed or mutating cases.
 - `scaffold` returns the same starter manifest JSON as `mcpeval init` without
   writing files. Candidates are tools annotated `readOnlyHint: true`;
   `confirm_read_only` attests that unannotated tools are read-only and adds
@@ -70,11 +71,11 @@ before a store is shared. The tool is annotated as a non-idempotent local write.
   reset the streak and reopen findings under the usual
   [lifecycle rules](findings-and-verification.md#verification).
 
-The evaluation tools never authorize mutation or remote HTTP. `score` and
-`verify_finding` reject unknown arguments, including attempted authorization
-overrides. The four evaluation tools carry conservative destructive and
-open-world hints; hints describe behavior and never replace `--allow-spawn` or
-grant mutation permission.
+The evaluation tools never authorize mutation or remote HTTP. `run_probe`,
+`score`, and `verify_finding` reject unknown arguments, including attempted
+authorization overrides. The four evaluation tools carry conservative
+destructive and open-world hints; hints describe behavior and never replace
+`--allow-spawn` or grant mutation permission.
 
 ## Results and errors
 

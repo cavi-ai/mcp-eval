@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `mcpeval serve` `run_probe` accepts `confirm_read_only`, `skip_tools`, and inline `arguments`, matching the CLI standard-battery rules. Mutation and remote HTTP stay disabled.
+
+### Changed
+
+- `mcpeval serve` `run_probe` rejects unknown arguments, including `allow_mutation` and `allow_remote_http`.
+
 ## 0.9.1 - 2026-11-23
 
 ### Fixed

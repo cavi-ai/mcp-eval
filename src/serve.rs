@@ -228,9 +228,13 @@ fn run_probe_tool() -> Value {
          hints, measurements, and the readiness score. Mutation is never \
          authorized through this tool. Provide `manifest` as an inline \
          JSON manifest object and target the server with `command` (stdio, \
-         split into arguments) or `url` (Streamable HTTP).",
+         split into arguments) or `url` (Streamable HTTP). \
+         `confirm_read_only` attests that unannotated tools are read-only; \
+         `skip_tools` names tools the standard battery never calls; \
+         `arguments` maps tool names to the arguments the battery calls them with.",
         Some(json!({
             "type": "object",
+            "additionalProperties": false,
             "properties": {
                 "manifest": {
                     "type": "object",
@@ -245,6 +249,19 @@ fn run_probe_tool() -> Value {
                 "server_label": {
                     "type": "string",
                     "description": "Server label for the report; defaults to 'probed'."
+                },
+                "confirm_read_only": {
+                    "type": "boolean",
+                    "description": "Attest that tools with neither readOnlyHint nor destructiveHint are read-only, so the battery calls them."
+                },
+                "skip_tools": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Tool names the battery never calls; each scores as unexercised."
+                },
+                "arguments": {
+                    "type": "object",
+                    "description": "JSON object mapping tool names to the arguments the standard battery calls them with. Reports carry only its digest."
                 }
             },
             "required": ["manifest"]
@@ -570,6 +587,30 @@ fn run_probe_tool_call(root: &std::path::Path, arguments: &Value) -> anyhow::Res
         .transpose()
         .context("serializing inline manifest")?
         .context("run_probe requires a manifest object")?;
+    let confirm_read_only = arguments
+        .get("confirm_read_only")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let skip_tools = arguments
+        .get("skip_tools")
+        .and_then(Value::as_array)
+        .map(|names| {
+            names
+                .iter()
+                .map(|name| {
+                    name.as_str()
+                        .map(str::to_owned)
+                        .context("skip_tools entries must be strings")
+                })
+                .collect::<anyhow::Result<Vec<_>>>()
+        })
+        .transpose()?
+        .unwrap_or_default();
+    let tool_arguments = arguments
+        .get("arguments")
+        .cloned()
+        .map(crate::tool_arguments::ToolArguments::from_value)
+        .transpose()?;
     let mut store = crate::store::Store::open(Some(root.to_owned()))?;
     let report = crate::probe::run(
         crate::probe::ProbeOptions {
@@ -585,9 +626,9 @@ fn run_probe_tool_call(root: &std::path::Path, arguments: &Value) -> anyhow::Res
             http_url: target.http_url,
             allow_remote_http: false,
             standard: true,
-            confirm_read_only: false,
-            skip_tools: Vec::new(),
-            arguments: None,
+            confirm_read_only,
+            skip_tools,
+            arguments: tool_arguments,
             repeats: crate::standard::REPEATS,
         },
         &mut store,

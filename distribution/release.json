@@ -2,39 +2,39 @@
   "schemaVersion": 1,
   "package": "@cavi-ai/mcp-eval",
   "repository": "cavi-ai/mcp-eval",
-  "version": "0.9.1",
-  "tag": "v0.9.1",
-  "commit": "7e6a75b98d9c1475551b77e24bd82ef77de414db",
+  "version": "0.10.0",
+  "tag": "v0.10.0",
+  "commit": "3534d44db2ac987d40f7382bc35bc420c42bfcdd",
   "assets": {
     "darwin-arm64": {
       "target": "aarch64-apple-darwin",
       "archive": "mcpeval-aarch64-apple-darwin.tar.gz",
-      "size": 5907858,
-      "sha256": "190a0329c4b6b7f75112a20085880172a7de13cbf0fbf5682cf3acc20d2f651f"
+      "size": 5958629,
+      "sha256": "42e3b37fb7fd07b0a4d8eaa8cab16a6af29fe0cc21eeb06a369415a3d307ce9a"
     },
     "darwin-x64": {
       "target": "x86_64-apple-darwin",
       "archive": "mcpeval-x86_64-apple-darwin.tar.gz",
-      "size": 6340025,
-      "sha256": "d0d0b40fe3ea0339f52a21193a2cf6a34d8305782f3baf3f11216bfde5a689d5"
+      "size": 6415959,
+      "sha256": "ae3f17505fef863a45b36a209255a4bc27229574c6745b985428256074f94b1d"
     },
     "linux-arm64": {
       "target": "aarch64-unknown-linux-gnu",
       "archive": "mcpeval-aarch64-unknown-linux-gnu.tar.gz",
-      "size": 6159029,
-      "sha256": "f4e7c983ab2f18c06805e4802564f7b33f15f29c4565ef79ea3f149dbb5d7cbf"
+      "size": 6226038,
+      "sha256": "a11fa37df7887cc4398975e20ca37b360653475730c7443a4fbd1c027d0d660d"
     },
     "linux-x64": {
       "target": "x86_64-unknown-linux-gnu",
       "archive": "mcpeval-x86_64-unknown-linux-gnu.tar.gz",
-      "size": 6777000,
-      "sha256": "1bdfcad5432f5e26991a79aee4324d801aff36804817f4832408a54683bc3a90"
+      "size": 6859100,
+      "sha256": "038b3657df7e37fd2510afa6e2b19f09737f901596c9ddd94557f909c7529f10"
     },
     "win32-x64": {
       "target": "x86_64-pc-windows-msvc",
       "archive": "mcpeval-x86_64-pc-windows-msvc.zip",
-      "size": 6560548,
-      "sha256": "c17119c06d8fa72530110d6d54c681e35445cf0ec1140b357151779f0baf507d"
+      "size": 6663988,
+      "sha256": "d9277fa1e9949cc82540d833cb499244ce95a5be131c557a6f51bd589d05f1e1"
     }
   }
 }

@@ -1270,7 +1270,7 @@ fn hold_serve_queue(port: u16) -> Vec<std::net::TcpStream> {
     held
 }
 
-fn overload_response(port: u16) -> std::io::Result<(u16, Value)> {
+fn overload_response(port: u16) -> std::io::Result<(u16, Vec<u8>)> {
     let mut stream = std::net::TcpStream::connect(("127.0.0.1", port))?;
     stream.set_read_timeout(Some(std::time::Duration::from_secs(2)))?;
     stream.set_write_timeout(Some(std::time::Duration::from_secs(2)))?;
@@ -1311,15 +1311,9 @@ fn overload_response(port: u16) -> std::io::Result<(u16, Value)> {
                 .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
         }
     }
-    let mut raw = vec![0; content_length];
-    reader.read_exact(&mut raw)?;
-    let parsed = if raw.is_empty() {
-        Value::Null
-    } else {
-        serde_json::from_slice(&raw)
-            .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?
-    };
-    Ok((status, parsed))
+    let mut body = vec![0; content_length];
+    reader.read_exact(&mut body)?;
+    Ok((status, body))
 }
 
 #[test]
@@ -1331,11 +1325,14 @@ fn full_serve_queue_returns_503() {
     loop {
         match overload_response(port) {
             Ok((503, body)) => {
-                assert_eq!(body, json!({"error": "queue full"}));
+                assert_eq!(body, br#"{"error":"queue full"}"#);
                 return;
             }
             Ok((200, _)) => {} // queue not full yet
-            Ok((status, body)) => panic!("unexpected overload status {status}: {body}"),
+            Ok((status, body)) => panic!(
+                "unexpected overload status {status}: {}",
+                String::from_utf8_lossy(&body)
+            ),
             Err(error) => {
                 if std::time::Instant::now() >= deadline {
                     panic!("filled serve queue dropped the excess connection: {error}");

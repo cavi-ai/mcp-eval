@@ -113,6 +113,9 @@ every tool name more than one server lists.
 - `--format text|json` selects the output (default `text`); JSON is
   `mcpeval.fleet/v1`.
 - `--allow-remote-http` permits the remote HTTPS endpoints the config lists.
+- `--confirm-read-only` attests that tools with neither `readOnlyHint` nor
+  `destructiveHint` are read-only, so the standard battery calls them on every
+  server in the config.
 
 The report carries server names, scores, counts, and tool names; never
 commands, arguments, environment values, or URLs.

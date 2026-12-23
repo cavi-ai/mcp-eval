@@ -165,7 +165,7 @@ fn expand(text: &str) -> Result<String, &'static str> {
 }
 
 /// Score every launchable entry of the config at `path`.
-pub fn run(path: &Path, allow_remote_http: bool) -> anyhow::Result<Fleet> {
+pub fn run(path: &Path, allow_remote_http: bool, confirm_read_only: bool) -> anyhow::Result<Fleet> {
     let Config {
         entries,
         mut skipped,
@@ -183,7 +183,7 @@ pub fn run(path: &Path, allow_remote_http: bool) -> anyhow::Result<Fleet> {
             env,
             http_url,
             allow_remote_http,
-            confirm_read_only: false,
+            confirm_read_only,
             skip_tools: Vec::new(),
             arguments: None,
             sandbox: false,

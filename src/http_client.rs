@@ -217,10 +217,10 @@ impl HttpMcpClient {
         &mut self,
         tool: &str,
         arguments: &Value,
-        _respond: &mut dyn FnMut(&str, &Value) -> Option<Value>,
+        respond: &mut dyn FnMut(&str, &Value) -> Option<Value>,
         max_server_requests: u64,
     ) -> anyhow::Result<(ToolResponse, u64)> {
-        let result = self.call_tool_observing_inner(tool, arguments, max_server_requests);
+        let result = self.call_tool_observing_inner(tool, arguments, respond, max_server_requests);
         self.finish(result)
     }
 
@@ -228,6 +228,7 @@ impl HttpMcpClient {
         &mut self,
         tool: &str,
         arguments: &Value,
+        respond: &mut dyn FnMut(&str, &Value) -> Option<Value>,
         max_server_requests: u64,
     ) -> anyhow::Result<(ToolResponse, u64)> {
         let id = self.next_id;
@@ -247,58 +248,161 @@ impl HttpMcpClient {
             .and_then(|value| value.split(';').next())
             .unwrap_or("")
             .to_owned();
-        let body = read_bounded(response.into_reader())?;
-        let mut server_requests = 0u64;
-        let frames: Vec<Value> = match content_type.trim() {
+        match content_type.trim() {
             "application/json" => {
-                vec![serde_json::from_slice(&body).context("MCP HTTP response is not valid JSON")?]
+                let body = read_bounded(response.into_reader())?;
+                let frame: Value =
+                    serde_json::from_slice(&body).context("MCP HTTP response is not valid JSON")?;
+                self.finish_observing_frames(&[frame], id, respond, max_server_requests)
             }
-            "text/event-stream" => sse_frames(&body)?,
+            // Answer sub-requests as events arrive: waiting for EOF can
+            // deadlock a server that waits for the reply POST.
+            "text/event-stream" => {
+                self.observing_sse(response.into_reader(), id, respond, max_server_requests)
+            }
             _ => bail!("MCP HTTP response has an unsupported content type"),
-        };
-        // First answer every server→client request in the stream, then
-        // resolve the tool outcome.
-        for frame in &frames {
-            let Some(object) = frame.as_object() else {
-                continue;
-            };
-            let is_tool_response = object.get("id").and_then(Value::as_u64) == Some(id)
-                && (object.contains_key("result") || object.contains_key("error"));
-            if is_tool_response {
-                continue;
-            }
-            if let Some(method) = object.get("method").and_then(Value::as_str) {
-                if method.starts_with("notifications/") || !object.contains_key("id") {
-                    continue;
-                }
-                server_requests += 1;
-                if server_requests > max_server_requests {
-                    bail!("server issued more sub-requests than the declared bound");
-                }
-                // Sub-requests inside the stream cannot be answered on the
-                // same POST; the spec routes replies through a separate
-                // POST. Bound-exceeding or unanswerable requests are
-                // counted and the tool result will carry the outcome.
-                let _ = self.post(&json!({
-                    "jsonrpc": "2.0", "id": object.get("id"),
-                    "error": {"code": -32601, "message": "method unavailable"}
-                }));
-            }
         }
-        for frame in &frames {
-            let Some(object) = frame.as_object() else {
-                continue;
-            };
-            if object.get("id").and_then(Value::as_u64) != Some(id) {
-                continue;
-            }
-            if object.contains_key("result") || object.contains_key("error") {
-                let response =
-                    crate::mcp_client::classify_tool_response(&Value::Object(object.clone()))?;
+    }
+
+    fn finish_observing_frames(
+        &self,
+        frames: &[Value],
+        id: u64,
+        respond: &mut dyn FnMut(&str, &Value) -> Option<Value>,
+        max_server_requests: u64,
+    ) -> anyhow::Result<(ToolResponse, u64)> {
+        let mut server_requests = 0u64;
+        for frame in frames {
+            if let Some(response) = self.observe_frame(
+                frame,
+                id,
+                respond,
+                &mut server_requests,
+                max_server_requests,
+            )? {
                 return Ok((response, server_requests));
             }
         }
         bail!("tools/call stream ended without the tool response")
+    }
+
+    fn observing_sse(
+        &self,
+        reader: impl Read,
+        id: u64,
+        respond: &mut dyn FnMut(&str, &Value) -> Option<Value>,
+        max_server_requests: u64,
+    ) -> anyhow::Result<(ToolResponse, u64)> {
+        let mut reader = BufReader::new(reader.take((MAX_RESPONSE_BYTES + 1) as u64));
+        let mut bytes = 0;
+        let mut server_requests = 0u64;
+        let mut event = Vec::new();
+        let mut line_start = 0;
+        let mut after_cr = false;
+        loop {
+            if let Some(budget) = &self.budget {
+                budget.check()?;
+            }
+            let buffered = reader.fill_buf().map_err(|error| {
+                let failure = if error.kind() == std::io::ErrorKind::TimedOut {
+                    TransportFailure::Timeout
+                } else {
+                    TransportFailure::Closed
+                };
+                anyhow::Error::new(error)
+                    .context(failure)
+                    .context("reading the MCP HTTP response")
+            })?;
+            if buffered.is_empty() {
+                bail!("tools/call stream ended without the tool response");
+            }
+            // Dispatch at CR without waiting for more data. If the next
+            // byte is LF, it belongs to the same line ending.
+            let skip_lf = usize::from(after_cr && buffered[0] == b'\n');
+            let buffered = &buffered[skip_lf..];
+            let line_end = buffered
+                .iter()
+                .position(|byte| matches!(byte, b'\r' | b'\n'))
+                .unwrap_or(buffered.len());
+            let ending = buffered.get(line_end).copied();
+            let consumed = skip_lf + line_end + usize::from(ending.is_some());
+            bytes += consumed;
+            if bytes > MAX_RESPONSE_BYTES {
+                bail!("MCP HTTP response exceeded the size limit");
+            }
+            event.extend_from_slice(&buffered[..line_end]);
+            reader.consume(consumed);
+            after_cr = ending == Some(b'\r');
+            if ending.is_none() {
+                continue;
+            }
+            if event.len() != line_start {
+                event.push(b'\n');
+                line_start = event.len();
+                continue;
+            }
+            for frame in sse_frames(&event)? {
+                if let Some(response) = self.observe_frame(
+                    &frame,
+                    id,
+                    respond,
+                    &mut server_requests,
+                    max_server_requests,
+                )? {
+                    return Ok((response, server_requests));
+                }
+            }
+            event.clear();
+            line_start = 0;
+        }
+    }
+
+    fn observe_frame(
+        &self,
+        frame: &Value,
+        id: u64,
+        respond: &mut dyn FnMut(&str, &Value) -> Option<Value>,
+        server_requests: &mut u64,
+        max_server_requests: u64,
+    ) -> anyhow::Result<Option<ToolResponse>> {
+        let Some(object) = frame.as_object() else {
+            return Ok(None);
+        };
+        let is_tool_response = object.get("id").and_then(Value::as_u64) == Some(id)
+            && (object.contains_key("result") || object.contains_key("error"));
+        if is_tool_response {
+            return Ok(Some(crate::mcp_client::classify_tool_response(frame)?));
+        }
+        let Some(method) = object.get("method").and_then(Value::as_str) else {
+            return Ok(None);
+        };
+        if method.starts_with("notifications/") {
+            return Ok(None);
+        }
+        let Some(request_id) = object.get("id") else {
+            return Ok(None);
+        };
+        if object.get("jsonrpc").and_then(Value::as_str) != Some("2.0")
+            || !(request_id.is_string() || request_id.is_i64() || request_id.is_u64())
+        {
+            bail!("invalid MCP server sub-request");
+        }
+        *server_requests += 1;
+        if *server_requests > max_server_requests {
+            bail!("server issued more sub-requests than the declared bound");
+        }
+        let reply = match respond(method, object.get("params").unwrap_or(&Value::Null)) {
+            Some(result) => json!({"jsonrpc": "2.0", "id": request_id, "result": result}),
+            None => json!({
+                "jsonrpc": "2.0", "id": request_id,
+                "error": {"code": -32601, "message": "method unavailable"}
+            }),
+        };
+        let response = self.post(&reply)?;
+        if response.status() != 202 {
+            bail!("MCP sub-request reply was not accepted");
+        }
+        Ok(None)
     }
 
     pub fn unsubscribe(&mut self, uri: &str) -> anyhow::Result<Value> {

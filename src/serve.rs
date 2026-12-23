@@ -543,6 +543,8 @@ fn handle_call(message: &Value, server: &Server) -> anyhow::Result<Value> {
                 .iter()
                 .find(|finding| finding_id_of(finding) == wanted)
             else {
+                // Unknown IDs stay a tool error. The standard battery
+                // synthesizes an identifier that is not in the store.
                 bail!("no such finding");
             };
             let text = format_finding_detail(finding);

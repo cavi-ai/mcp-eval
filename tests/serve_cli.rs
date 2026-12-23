@@ -1225,6 +1225,13 @@ fn the_standard_battery_scores_serve_with_only_the_unknown_finding_lookup_failin
             .collect();
         assert_eq!(tools, [&json!("get_finding")], "{name}: {report}");
     }
+    let (_status, missing) = call(
+        &format!("http://127.0.0.1:{port}/mcp"),
+        "get_finding",
+        json!({"finding_id": "mcpeval"}),
+    );
+    assert_eq!(missing["result"]["isError"], true, "{missing}");
+    assert_eq!(tool_error(&missing), "no such finding");
 }
 
 fn read_annotations(dir: &std::path::Path) -> Vec<Value> {

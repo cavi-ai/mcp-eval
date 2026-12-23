@@ -9,6 +9,7 @@
 
 ### Changed
 - `mcpeval serve` and `mcpeval shim-http` share loopback HTTP request parsing. Header limits stay 16 KiB and 64 KiB.
+- `mcpeval serve` `get_finding` returns `isError` for an unknown `finding_id`. With an empty findings store, the standard battery counts the failed lookup against reliability and coverage.
 - `mcpeval serve` `run_probe` rejects unknown arguments, including `allow_mutation` and `allow_remote_http`.
 - `mcpeval serve` `list_findings` and `get_finding` return Finding JSON in `structuredContent`, matching `mcpeval findings --format json`, and keep a text content block. `structuredContent.text` is no longer returned for these two tools.
 

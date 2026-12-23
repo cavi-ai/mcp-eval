@@ -37,7 +37,10 @@ annotated read-only and idempotent. `list_findings` returns those finding
 objects in `structuredContent.findings`; `get_finding` returns the finding
 object in `structuredContent`. Both keep a text content block. `list_findings`
 returns no findings before the first `mcpeval index`; a corrupt or incomplete
-index is a tool error.
+index is a tool error. An unknown `finding_id` is a tool error
+(`no such finding`). The standard battery's synthesized `finding_id` never
+matches a promoted finding, so it always records reliability and coverage
+loss for `get_finding`.
 
 `record_annotation` takes an `event_id` or unambiguous legacy `(session, seq)`
 coordinates, a kind from the fixed set, and a note of at most 240 characters

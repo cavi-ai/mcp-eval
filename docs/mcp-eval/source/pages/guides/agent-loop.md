@@ -33,8 +33,11 @@ are listed and callable only with `--allow-spawn`.
 
 `list_findings`, `get_finding`, and `get_readiness_trends` serve only what
 `mcpeval findings --format json` and `mcpeval trends` would print. They are
-annotated read-only and idempotent. `list_findings` returns no findings before
-the first `mcpeval index`; a corrupt or incomplete index is a tool error.
+annotated read-only and idempotent. `list_findings` returns those finding
+objects in `structuredContent.findings`; `get_finding` returns the finding
+object in `structuredContent`. Both keep a text content block. `list_findings`
+returns no findings before the first `mcpeval index`; a corrupt or incomplete
+index is a tool error.
 
 `record_annotation` takes an `event_id` or unambiguous legacy `(session, seq)`
 coordinates, a kind from the fixed set, and a note of at most 240 characters

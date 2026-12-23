@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- `mcpeval serve` `list_findings` and `get_finding` return Finding JSON in `structuredContent`, matching `mcpeval findings --format json`, and keep a text content block. `structuredContent.text` is no longer returned for these two tools.
+
 ## 0.9.1 - 2026-11-23
 
 ### Fixed

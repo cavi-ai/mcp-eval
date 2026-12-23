@@ -350,6 +350,49 @@ fn report_schema() -> Value {
     })
 }
 
+fn finding_schema() -> Value {
+    json!({
+        "type": "object",
+        "required": [
+            "finding_id", "state", "probe_id", "consecutive_passes", "server", "tool",
+            "err_code", "err_codes", "err_template_id", "failures", "calls", "sessions",
+            "last_seen", "cost", "blast", "rate", "confidence", "recency", "score",
+            "threshold", "severity", "class", "retryable", "hint", "repro"
+        ],
+        "properties": {
+            "finding_id": {"type": "string"},
+            "state": {"enum": ["open", "fix-claimed", "verifying", "closed"]},
+            "probe_id": {"type": ["string", "null"]},
+            "consecutive_passes": {"type": "integer", "minimum": 0},
+            "server": {"type": "string"},
+            "tool": {"type": ["string", "null"]},
+            "err_code": {},
+            "err_codes": {"type": "array"},
+            "err_template_id": {"type": ["string", "null"]},
+            "failures": {"type": "integer", "minimum": 0},
+            "calls": {"type": "integer", "minimum": 0},
+            "sessions": {"type": "integer", "minimum": 0},
+            "last_seen": {"type": "string"},
+            "cost": {"type": "number"},
+            "blast": {"type": "integer", "minimum": 0},
+            "rate": {"type": "number"},
+            "confidence": {"type": "number"},
+            "recency": {"type": "number"},
+            "score": {"type": "number"},
+            "threshold": {"type": "number"},
+            "severity": {"enum": ["low", "medium", "high"]},
+            "class": {"enum": [
+                "unstable-error-code", "false-success", "blocked-optimal-path",
+                "recovers-on-retry", "retry-did-not-recover", "recurring-error"
+            ]},
+            "retryable": {"type": ["boolean", "null"]},
+            "hint": {"type": "string"},
+            "repro": {"type": ["object", "string", "null"]}
+        },
+        "additionalProperties": false
+    })
+}
+
 fn output_schema(name: &str) -> Value {
     match name {
         "run_probe" | "score" => report_schema(),
@@ -366,6 +409,13 @@ fn output_schema(name: &str) -> Value {
         }),
         "get_readiness_trends" => json!({"type": "object", "required": ["points"],
             "properties": {"points": {"type": "array", "items": {"type": "object"}}}}),
+        "list_findings" => json!({
+            "type": "object",
+            "required": ["findings"],
+            "properties": {"findings": {"type": "array", "items": finding_schema()}},
+            "additionalProperties": false
+        }),
+        "get_finding" => finding_schema(),
         _ => json!({"type": "object", "required": ["text"],
             "properties": {"text": {"type": "string"}}, "additionalProperties": false}),
     }
@@ -474,7 +524,11 @@ fn handle_call(message: &Value, server: &Server) -> anyhow::Result<Value> {
                     None => true,
                 })
                 .collect();
-            Ok(text_result(&format_findings(&selected)))
+            let text = format_findings(&selected);
+            Ok(json!({
+                "content": [{"type": "text", "text": text}],
+                "structuredContent": {"findings": selected},
+            }))
         }
         "get_finding" => {
             let wanted = arguments
@@ -493,7 +547,11 @@ fn handle_call(message: &Value, server: &Server) -> anyhow::Result<Value> {
             else {
                 bail!("no such finding");
             };
-            Ok(text_result(&format_finding_detail(finding)))
+            let text = format_finding_detail(finding);
+            Ok(json!({
+                "content": [{"type": "text", "text": text}],
+                "structuredContent": finding,
+            }))
         }
         "get_readiness_trends" => {
             let points = crate::trends::load(root, 10)?;

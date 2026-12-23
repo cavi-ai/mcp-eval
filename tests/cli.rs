@@ -315,6 +315,7 @@ fn write_checks(path: &std::path::Path, status: &str) {
 #[test]
 fn conformance_ingest_reports_official_checks_without_changing_readiness() {
     let dir = std::env::temp_dir().join(format!("mcpeval-conformance-{}", uuid::Uuid::new_v4()));
+    let dir = dir.join("server-2026-12-23T00-00-00-000Z");
     std::fs::create_dir_all(&dir).unwrap();
     let checks = dir.join("checks.json");
     write_checks(&checks, "SUCCESS");
@@ -340,6 +341,7 @@ fn conformance_ingest_reports_official_checks_without_changing_readiness() {
     assert_eq!(report["failed"], 0);
     assert_eq!(report["success"], 1);
     assert_eq!(report["checks"][0]["id"], "server-initialize");
+    assert!(report["checks"][0].get("scenario").is_none());
     assert!(report.get("readiness").is_none());
 }
 
@@ -348,7 +350,11 @@ fn conformance_ingest_exits_verdict_when_a_check_fails() {
     let dir = std::env::temp_dir().join(format!("mcpeval-conformance-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
     let checks = dir.join("checks.json");
-    write_checks(&checks, "FAILURE");
+    std::fs::write(
+        &checks,
+        r#"[{"id":"server-initialize","name":"ServerInitialize","description":"Completes the handshake","status":"FAILURE","errorMessage":"Missing server version"}]"#,
+    )
+    .unwrap();
 
     let out = Command::new(bin())
         .args(["conformance", "--checks", checks.to_str().unwrap()])
@@ -358,6 +364,8 @@ fn conformance_ingest_exits_verdict_when_a_check_fails() {
     let text = String::from_utf8(out.stdout).unwrap();
     assert!(text.contains("server-initialize"), "{text}");
     assert!(text.contains("FAILURE"), "{text}");
+    assert!(text.contains("Completes the handshake"), "{text}");
+    assert!(text.contains("Missing server version"), "{text}");
 }
 
 #[test]
@@ -428,11 +436,7 @@ printf '%s\n' '[{"id":"server-initialize","name":"ServerInitialize","description
     permissions.set_mode(0o755);
     std::fs::set_permissions(&npx, permissions).unwrap();
 
-    let path = format!(
-        "{}:{}",
-        dir.display(),
-        std::env::var("PATH").unwrap_or_default()
-    );
+    let path = format!(".:{}", std::env::var("PATH").unwrap_or_default());
     let out = Command::new(bin())
         .args([
             "conformance",
@@ -441,6 +445,7 @@ printf '%s\n' '[{"id":"server-initialize","name":"ServerInitialize","description
             "--format",
             "json",
         ])
+        .current_dir(&dir)
         .env("PATH", path)
         .output()
         .unwrap();
@@ -543,7 +548,7 @@ fn conformance_wrap_treats_a_skipped_scenario_as_skipped() {
 
 #[cfg(unix)]
 #[test]
-fn conformance_wrap_rejects_invalid_checks_even_when_npx_exits_zero() {
+fn conformance_wrap_reports_invalid_checks_regardless_of_suite_exit_status() {
     let dir = std::env::temp_dir().join(format!("mcpeval-conformance-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = fake_npx(
@@ -558,13 +563,21 @@ while [ $# -gt 0 ]; do
 done
 mkdir -p "$outdir/server-server-initialize-2026-12-23T00-00-00-000Z"
 printf '%s\n' 'not-json' > "$outdir/server-server-initialize-2026-12-23T00-00-00-000Z/checks.json"
-exit 0
+exit "$MCPEVAL_TEST_SUITE_EXIT"
 "#,
     );
-    let out = Command::new(bin())
-        .args(["conformance", "--url", "http://127.0.0.1:9/mcp"])
-        .env("PATH", path)
-        .output()
-        .unwrap();
-    assert_eq!(out.status.code(), Some(3));
+    for exit_status in ["0", "1"] {
+        let out = Command::new(bin())
+            .args(["conformance", "--url", "http://127.0.0.1:9/mcp"])
+            .env("PATH", &path)
+            .env("MCPEVAL_TEST_SUITE_EXIT", exit_status)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(3));
+        let stderr = String::from_utf8(out.stderr).unwrap();
+        assert!(
+            stderr.contains("checks.json is not an official check array"),
+            "{stderr}"
+        );
+    }
 }

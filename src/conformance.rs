@@ -113,13 +113,18 @@ impl Report {
                 }
                 None => lines.push(format!("{} {}", check.id, check.status)),
             }
+            lines.extend(check.description.lines().map(|line| format!("  {line}")));
+            if let Some(message) = &check.error_message {
+                lines.extend(message.lines().map(|line| format!("  {line}")));
+            }
         }
         lines.join("\n") + "\n"
     }
 }
 
 pub fn ingest(path: &Path) -> anyhow::Result<Report> {
-    report(Source::Ingest, load_checks(path)?)
+    let checks = load_checks(path)?.context("no checks.json found")?;
+    report(Source::Ingest, checks)
 }
 
 pub fn wrap(url: &str, allow_remote: bool, scenario: Option<&str>) -> anyhow::Result<Report> {
@@ -138,11 +143,10 @@ pub fn wrap(url: &str, allow_remote: bool, scenario: Option<&str>) -> anyhow::Re
     let output = command
         .output()
         .context("running npx @modelcontextprotocol/conformance")?;
-    match (output.status.success(), load_checks(output_dir.path())) {
-        (true, Ok(checks)) => report(Source::Wrap, checks),
-        (true, Err(error))
-            if scenario.is_some() && error.to_string().contains("no checks.json found") =>
-        {
+    match (output.status.success(), load_checks(output_dir.path())?) {
+        (true, Some(checks)) => report(Source::Wrap, checks),
+        (true, None) => {
+            let scenario = scenario.context("no checks.json found")?;
             report(
                 Source::Wrap,
                 vec![Check {
@@ -150,13 +154,12 @@ pub fn wrap(url: &str, allow_remote: bool, scenario: Option<&str>) -> anyhow::Re
                     name: "ScenarioSkipped".into(),
                     description: "The official suite skipped the requested scenario".into(),
                     status: CheckStatus::Skipped.as_str().to_owned(),
-                    scenario: scenario.map(str::to_owned),
+                    scenario: Some(scenario.to_owned()),
                     error_message: None,
                 }],
             )
         }
-        (true, Err(error)) => Err(error),
-        (false, Ok(mut checks)) => {
+        (false, Some(mut checks)) => {
             if checks
                 .iter()
                 .all(|check| check.status != CheckStatus::Failure.as_str())
@@ -172,7 +175,7 @@ pub fn wrap(url: &str, allow_remote: bool, scenario: Option<&str>) -> anyhow::Re
             }
             report(Source::Wrap, checks)
         }
-        (false, Err(_)) => {
+        (false, None) => {
             let stderr = String::from_utf8_lossy(&output.stderr);
             if stderr.trim().is_empty() {
                 bail!("official conformance run wrote no checks.json")
@@ -217,7 +220,7 @@ fn find_npx() -> anyhow::Result<PathBuf> {
         for name in names {
             let candidate = dir.join(name);
             if is_executable(&candidate) {
-                return Ok(candidate);
+                return std::path::absolute(candidate).context("resolving npx path");
             }
         }
     }
@@ -241,11 +244,11 @@ fn is_executable(path: &Path) -> bool {
     }
 }
 
-fn load_checks(path: &Path) -> anyhow::Result<Vec<Check>> {
+fn load_checks(path: &Path) -> anyhow::Result<Option<Vec<Check>>> {
     let mut files = Vec::new();
     collect_check_files(path, &mut files)?;
     if files.is_empty() {
-        bail!("no checks.json found");
+        return Ok(None);
     }
     files.sort();
     let mut checks = Vec::new();
@@ -260,7 +263,7 @@ fn load_checks(path: &Path) -> anyhow::Result<Vec<Check>> {
             .cmp(&right.scenario)
             .then_with(|| left.id.cmp(&right.id))
     });
-    Ok(checks)
+    Ok(Some(checks))
 }
 
 fn collect_check_files(path: &Path, files: &mut Vec<PathBuf>) -> anyhow::Result<()> {
@@ -315,11 +318,13 @@ fn parse_checks_file(path: &Path) -> anyhow::Result<Vec<Check>> {
 fn scenario_from_result_dir(path: &Path) -> Option<String> {
     let dir = path.parent()?.file_name()?.to_str()?;
     let rest = dir.strip_prefix("server-")?;
-    let timestamp = rest.get(rest.len().checked_sub(24)?..)?;
+    let timestamp_start = rest.len().checked_sub(24)?;
+    let timestamp = rest.get(timestamp_start..)?;
     if timestamp.as_bytes().get(10) != Some(&b'T') || !timestamp.ends_with('Z') {
         return None;
     }
-    rest.get(..rest.len() - 25)
+    rest.get(..timestamp_start)?
+        .strip_suffix('-')
         .filter(|name| !name.is_empty())
         .map(str::to_owned)
 }

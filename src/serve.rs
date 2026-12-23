@@ -252,12 +252,12 @@ fn run_probe_tool() -> Value {
                 },
                 "confirm_read_only": {
                     "type": "boolean",
-                    "description": "Attest that tools with neither readOnlyHint nor destructiveHint are read-only, so the battery calls them."
+                    "description": "Attest that tools without readOnlyHint and with destructiveHint false or absent are read-only, allowing the battery to call them."
                 },
                 "skip_tools": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "Tool names the battery never calls; each scores as unexercised."
+                    "description": "Tool names the battery never calls. Tools it could otherwise call count as unexercised."
                 },
                 "arguments": {
                     "type": "object",

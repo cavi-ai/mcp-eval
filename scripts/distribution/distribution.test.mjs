@@ -58,6 +58,20 @@ async function sourceTreeWithVersion(version) {
   return temporary;
 }
 
+test("distribution verification requires the npm trusted publishing repository", async (context) => {
+  const { verifyDistribution } = await import("./verify.mjs");
+  const release = await sourceTreeWithVersion(MANIFEST.version);
+  context.after(() => rm(release, { recursive: true, force: true }));
+  const metadata = { ...PACKAGE, version: MANIFEST.version };
+  delete metadata.repository;
+  await writeFile(path.join(release, "package.json"), JSON.stringify(metadata));
+
+  await assert.rejects(
+    verifyDistribution({ root: release, gitRoot: ROOT }),
+    /npm repository URL must match the trusted publishing repository/u,
+  );
+});
+
 test("the verifier CLI reads source version and tag from the supplied release tree", async (context) => {
   const release = await sourceTreeWithVersion(MANIFEST.version);
   context.after(() => rm(release, { recursive: true, force: true }));

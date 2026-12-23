@@ -115,9 +115,16 @@ fn streamable_http_supports_json_and_sse_responses() {
     exercise(true);
 }
 
-fn write_chunk(stream: &mut TcpStream, data: &str) {
-    write!(stream, "{:x}\r\n{data}\r\n", data.len()).unwrap();
-    stream.flush().unwrap();
+fn write_chunk(mut writer: impl Write, data: &str) {
+    write!(writer, "{:x}\r\n{data}\r\n", data.len()).unwrap();
+}
+
+fn write_final_chunk(stream: &mut TcpStream, data: &str) {
+    // A client can close as soon as it reads the last SSE event.
+    let mut response = Vec::new();
+    write_chunk(&mut response, data);
+    write_chunk(&mut response, "");
+    stream.write_all(&response).unwrap();
 }
 
 #[test]
@@ -180,11 +187,10 @@ fn exercise_observing_sse(line_ending: &'static str) {
                         "jsonrpc":"2.0","id":request["id"],
                         "result":{"content":[{"type":"text","text":"sampled"}],"structuredContent":{"ok":true}}
                     });
-                    write_chunk(
+                    write_final_chunk(
                         &mut stream,
                         &format!("data: {done}{line_ending}{line_ending}"),
                     );
-                    write_chunk(&mut stream, "");
                 }
                 _ => panic!("unexpected method {}", request["method"]),
             }
@@ -302,8 +308,7 @@ fn observing_sse_fails_when_sub_requests_exceed_the_bound() {
                         "jsonrpc":"2.0","id":"sub-1","method":"sampling/createMessage",
                         "params":{"messages":[{"role":"user","content":{"type":"text","text":"summarize"}}],"maxTokens":8}
                     });
-                    write_chunk(&mut stream, &format!("data: {second}\n\n"));
-                    write_chunk(&mut stream, "");
+                    write_final_chunk(&mut stream, &format!("data: {second}\n\n"));
                 }
                 _ => panic!("unexpected method {}", request["method"]),
             }

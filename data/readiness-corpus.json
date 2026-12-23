@@ -2,10 +2,10 @@
   "schema": "mcpeval.readiness-corpus/v3",
   "source": "Pinned package targets with declared prerequisites; collected by scripts/corpus/collect.mjs",
   "standard": "mcpeval-standard/3",
-  "platform": "darwin",
+  "platform": "linux",
   "evaluator": {
-    "version": "0.9.0",
-    "sha256": "bcf1af62e6be8f894dc38a8afc12d5206ab45963604c8c50ac3e719ccb80be74"
+    "version": "0.10.0",
+    "sha256": "c25e6478e6ca085640e291ddab94b7651c24457517a58022c5959b759d5f724e"
   },
   "targets_sha256": "24202982af051454186ad3c3e313ece8f2c3c020f9b1a1addbf14531642e8cb9",
   "population": [
@@ -146,8 +146,8 @@
     },
     {
       "server": "mcp-atlassian",
-      "status": "untested",
-      "reason": "no-tools"
+      "status": "errored",
+      "reason": "evaluation-failed"
     },
     {
       "server": "pandoc",
@@ -170,14 +170,14 @@
   "observations": [
     {
       "server": "kubernetes",
-      "score": 49,
+      "score": 45,
       "areas": {
         "protocol": 100,
         "catalog": 62,
         "context": 65,
         "error-honesty": 17,
-        "reliability": 33,
-        "coverage": 20
+        "reliability": 18,
+        "coverage": 10
       },
       "tool_count": 23,
       "catalog_tokens": 5965,
@@ -186,16 +186,16 @@
         "attested_read_only": false,
         "call_timeout_ms": 15000,
         "client_capabilities": "none",
-        "evaluator_version": "0.9.0",
-        "platform": "macos",
+        "evaluator_version": "0.10.0",
+        "platform": "linux",
         "repeats": 3,
         "schema": "mcpeval.measurement-profile/v1",
         "skip_tools": []
       },
       "calls": {
-        "successful_calls": 6,
+        "successful_calls": 3,
         "tool_errors": 3,
-        "rpc_errors": 12,
+        "rpc_errors": 15,
         "rejected_calls": 0,
         "transport_errors": 0,
         "untested_tools": 3
@@ -206,7 +206,7 @@
         "version": "4.1.9",
         "bin": "mcp-server-kubernetes",
         "launch_sha256": "0b3efe03ddc9879c99d4a228ba4e29d49471e95b41c0676f536c46b08ddad1ed",
-        "report_sha256": "b2bc9d5432ed32b9d366135762757cf5c248cf2ac0f6e4abd3477890b6cb3591",
+        "report_sha256": "03ad0a20d1ed2ad47dfda6af995097a21bf6e1b09fdacc4118c95fafa25bea21",
         "prerequisites": []
       }
     },
@@ -222,14 +222,14 @@
         "coverage": 0
       },
       "tool_count": 12,
-      "catalog_tokens": 1515,
+      "catalog_tokens": 1287,
       "measurement_profile": {
         "architecture": "aarch64",
         "attested_read_only": false,
         "call_timeout_ms": 15000,
         "client_capabilities": "none",
-        "evaluator_version": "0.9.0",
-        "platform": "macos",
+        "evaluator_version": "0.10.0",
+        "platform": "linux",
         "repeats": 3,
         "schema": "mcpeval.measurement-profile/v1",
         "skip_tools": []
@@ -248,7 +248,7 @@
         "version": "2026.10.19",
         "bin": "mcp-server-git",
         "launch_sha256": "26014fa25dc81170cc2e0561d838f86344281e29ea66e6c5421b137d89246737",
-        "report_sha256": "c16a2b319a8ceda24a347edf0b155470c54abc0e4851964ad1690f9c1c86c714",
+        "report_sha256": "6bfb7ea4b250efcd402e1cbdab759ea3517182f7ef41a7e651b5b3e7bc27cdb0",
         "prerequisites": []
       }
     },
@@ -264,14 +264,14 @@
         "coverage": 0
       },
       "tool_count": 2,
-      "catalog_tokens": 575,
+      "catalog_tokens": 485,
       "measurement_profile": {
         "architecture": "aarch64",
         "attested_read_only": false,
         "call_timeout_ms": 15000,
         "client_capabilities": "none",
-        "evaluator_version": "0.9.0",
-        "platform": "macos",
+        "evaluator_version": "0.10.0",
+        "platform": "linux",
         "repeats": 3,
         "schema": "mcpeval.measurement-profile/v1",
         "skip_tools": []
@@ -290,7 +290,7 @@
         "version": "2026.10.19",
         "bin": "mcp-server-time",
         "launch_sha256": "6754440fafb54a0341cf81ac509fcc4eb2cecebf343b7f867cc131abe4fc8997",
-        "report_sha256": "c0e514625bb64954dbd3f7d003299a2d4c31b7095b74fb67abf3db006e452da8",
+        "report_sha256": "89461307a4201f902b82361f95746fde5336f50778f757e07d0d7a549c12794e",
         "prerequisites": []
       }
     },
@@ -312,8 +312,8 @@
         "attested_read_only": false,
         "call_timeout_ms": 15000,
         "client_capabilities": "none",
-        "evaluator_version": "0.9.0",
-        "platform": "macos",
+        "evaluator_version": "0.10.0",
+        "platform": "linux",
         "repeats": 3,
         "schema": "mcpeval.measurement-profile/v1",
         "skip_tools": []
@@ -332,19 +332,19 @@
         "version": "2.5.2",
         "bin": "notion-mcp-server",
         "launch_sha256": "7f6625d387d64c318528aa4f681fd954cda02bb52ee68ce47b189f0ae68967b4",
-        "report_sha256": "a134d6868b6150d936cb1f7dbd44088f0832a04dab226ccbff149ab4a8b9c1f7",
+        "report_sha256": "053cf587939ad5bb3783ab1556abced8a7470fdb782305ca2e31876aa529e5f2",
         "prerequisites": []
       }
     },
     {
       "server": "arxiv",
-      "score": 69,
+      "score": 70,
       "areas": {
         "protocol": 83,
         "catalog": 76,
         "context": 80,
         "error-honesty": 91,
-        "reliability": 47,
+        "reliability": 48,
         "coverage": 45
       },
       "tool_count": 19,
@@ -354,8 +354,8 @@
         "attested_read_only": false,
         "call_timeout_ms": 15000,
         "client_capabilities": "none",
-        "evaluator_version": "0.9.0",
-        "platform": "macos",
+        "evaluator_version": "0.10.0",
+        "platform": "linux",
         "repeats": 3,
         "schema": "mcpeval.measurement-profile/v1",
         "skip_tools": []
@@ -374,7 +374,7 @@
         "version": "0.8.2",
         "bin": "arxiv-mcp-server",
         "launch_sha256": "0cda9ec3f859370a0fb79bbf3d1e307a3029d56cebc884f712e71165cab498d2",
-        "report_sha256": "468c9b5b1ec96aae88048708e64620299de0a4eaba5828a4290ab534f2b765f6",
+        "report_sha256": "e961dfc62575fa870e8decb0523bbe7b17b96be598ac180b5c80e9aaf42aeec6",
         "prerequisites": []
       }
     },
@@ -384,20 +384,20 @@
       "areas": {
         "protocol": 100,
         "catalog": 64,
-        "context": 39,
+        "context": 37,
         "error-honesty": 62,
-        "reliability": 86,
+        "reliability": 87,
         "coverage": 85
       },
       "tool_count": 25,
-      "catalog_tokens": 13341,
+      "catalog_tokens": 14213,
       "measurement_profile": {
         "architecture": "aarch64",
         "attested_read_only": false,
         "call_timeout_ms": 15000,
         "client_capabilities": "none",
-        "evaluator_version": "0.9.0",
-        "platform": "macos",
+        "evaluator_version": "0.10.0",
+        "platform": "linux",
         "repeats": 3,
         "schema": "mcpeval.measurement-profile/v1",
         "skip_tools": []
@@ -416,7 +416,7 @@
         "version": "0.3.0",
         "bin": "desktop-commander",
         "launch_sha256": "59f20fde4498fd892b2f61905d97bd401aa111d1d7312986f01499d348ac55c9",
-        "report_sha256": "44cc8ba7dddfe904a4df61ac5303de709c4b479455f1dd20f0054227b8d70894",
+        "report_sha256": "2d09403223add3d409b595b0c4993d04bad863d993b8ec2c2850673970181b72",
         "prerequisites": []
       }
     },
@@ -438,8 +438,8 @@
         "attested_read_only": false,
         "call_timeout_ms": 15000,
         "client_capabilities": "none",
-        "evaluator_version": "0.9.0",
-        "platform": "macos",
+        "evaluator_version": "0.10.0",
+        "platform": "linux",
         "repeats": 3,
         "schema": "mcpeval.measurement-profile/v1",
         "skip_tools": []
@@ -458,19 +458,19 @@
         "version": "2.7.0",
         "bin": "mcp-searxng",
         "launch_sha256": "a01056ba000d9083cc37339d20aee5898702df697004a3f59410282b0b2a3a46",
-        "report_sha256": "d70bacd8ce5c69609ee386e537b8056d7a099502a94224b682e68f7238c9ad8f",
+        "report_sha256": "6f5e968944f99af05c3de734437a841384fa866ef86a75f3a9ed86820d04f277",
         "prerequisites": []
       }
     },
     {
       "server": "context7",
-      "score": 82,
+      "score": 81,
       "areas": {
         "protocol": 100,
         "catalog": 80,
         "context": 95,
         "error-honesty": 100,
-        "reliability": 69,
+        "reliability": 65,
         "coverage": 50
       },
       "tool_count": 2,
@@ -480,8 +480,8 @@
         "attested_read_only": false,
         "call_timeout_ms": 15000,
         "client_capabilities": "none",
-        "evaluator_version": "0.9.0",
-        "platform": "macos",
+        "evaluator_version": "0.10.0",
+        "platform": "linux",
         "repeats": 3,
         "schema": "mcpeval.measurement-profile/v1",
         "skip_tools": []
@@ -500,20 +500,20 @@
         "version": "4.4.4",
         "bin": "context7-mcp",
         "launch_sha256": "52621810f9b9da2457eb8512a0088b7db6c0d599677e08e8a2aa6ebe10bd883a",
-        "report_sha256": "c275e8dede735a13735f65882190cfc4096418a4926b4485e118ad526655972d",
+        "report_sha256": "e57ce40fc531d8d63ab179502f75e2f723c678cbad1e12be69545306ee1b1487",
         "prerequisites": []
       }
     },
     {
       "server": "filesystem",
-      "score": 82,
+      "score": 83,
       "areas": {
         "protocol": 100,
         "catalog": 82,
         "context": 89,
         "error-honesty": 100,
         "reliability": 65,
-        "coverage": 60
+        "coverage": 70
       },
       "tool_count": 14,
       "catalog_tokens": 3139,
@@ -522,18 +522,18 @@
         "attested_read_only": false,
         "call_timeout_ms": 15000,
         "client_capabilities": "none",
-        "evaluator_version": "0.9.0",
-        "platform": "macos",
+        "evaluator_version": "0.10.0",
+        "platform": "linux",
         "repeats": 3,
         "schema": "mcpeval.measurement-profile/v1",
         "skip_tools": []
       },
       "calls": {
-        "successful_calls": 18,
-        "tool_errors": 12,
+        "successful_calls": 19,
+        "tool_errors": 9,
         "rpc_errors": 0,
         "rejected_calls": 0,
-        "transport_errors": 0,
+        "transport_errors": 1,
         "untested_tools": 0
       },
       "provenance": {
@@ -542,7 +542,7 @@
         "version": "2.0.0",
         "bin": "mcp-server-filesystem",
         "launch_sha256": "6614d8cc7cac2ab4f5e20bde54183a356608cbbf16c23b416dfda023917b9449",
-        "report_sha256": "e66e0fdca2619b1acf0619f3945f42acd4a10f3c7167d8476d3043967dc69e41",
+        "report_sha256": "61183ce0bf9a53d1f7d1c5537fa4e2a0e30184f62e46bcabd3589cbf8cdb8380",
         "prerequisites": []
       }
     },
@@ -564,8 +564,8 @@
         "attested_read_only": false,
         "call_timeout_ms": 15000,
         "client_capabilities": "none",
-        "evaluator_version": "0.9.0",
-        "platform": "macos",
+        "evaluator_version": "0.10.0",
+        "platform": "linux",
         "repeats": 3,
         "schema": "mcpeval.measurement-profile/v1",
         "skip_tools": []
@@ -584,7 +584,7 @@
         "version": "2.0.0",
         "bin": "mcp-server-everything",
         "launch_sha256": "20953c12deec06051b446a029f204fba18cb807502d52394e1e3762819202396",
-        "report_sha256": "48de3a359ef5a78a4824204e9f50ef247fcdc56b283820f69c7f095046480e3d",
+        "report_sha256": "55ab2d6bd79942cc9612b2472a617283ccc3906ad3569917d6c2cbda872f5105",
         "prerequisites": []
       }
     },
@@ -600,14 +600,14 @@
         "coverage": 100
       },
       "tool_count": 1,
-      "catalog_tokens": 287,
+      "catalog_tokens": 263,
       "measurement_profile": {
         "architecture": "aarch64",
         "attested_read_only": false,
         "call_timeout_ms": 15000,
         "client_capabilities": "none",
-        "evaluator_version": "0.9.0",
-        "platform": "macos",
+        "evaluator_version": "0.10.0",
+        "platform": "linux",
         "repeats": 3,
         "schema": "mcpeval.measurement-profile/v1",
         "skip_tools": []
@@ -626,7 +626,7 @@
         "version": "2026.10.19",
         "bin": "mcp-server-fetch",
         "launch_sha256": "bc1190c2621ef5cc0b71321d06e5a7b5a7e93cccd3cc48fefb8275f9a4b8a3d3",
-        "report_sha256": "a7822d454cedade60b378b0ca32ebbc5f75a9c813a0beca364a61c474fb55eda",
+        "report_sha256": "c91a36855844e0dc153a291dbfd403c0feafe3178805be6437d60cd8861a62cd",
         "prerequisites": []
       }
     },
@@ -648,8 +648,8 @@
         "attested_read_only": false,
         "call_timeout_ms": 15000,
         "client_capabilities": "none",
-        "evaluator_version": "0.9.0",
-        "platform": "macos",
+        "evaluator_version": "0.10.0",
+        "platform": "linux",
         "repeats": 3,
         "schema": "mcpeval.measurement-profile/v1",
         "skip_tools": []
@@ -668,7 +668,7 @@
         "version": "2.0.0",
         "bin": "mcp-server-memory",
         "launch_sha256": "492baceadefbcde9b8e5eb9dad7d41690fa8ffbee8f8b2ae79630c71c0fdfc6c",
-        "report_sha256": "5139d6d12cb8285c6f50d471abe23fc149a2b683d5177205cbf6a4773dcb0742",
+        "report_sha256": "b8262a3cab29d757970ecbafe16e77a9c392358a363f9f67abc667afba72f83c",
         "prerequisites": []
       }
     },
@@ -684,14 +684,14 @@
         "coverage": 100
       },
       "tool_count": 8,
-      "catalog_tokens": 1142,
+      "catalog_tokens": 952,
       "measurement_profile": {
         "architecture": "aarch64",
         "attested_read_only": false,
         "call_timeout_ms": 15000,
         "client_capabilities": "none",
-        "evaluator_version": "0.9.0",
-        "platform": "macos",
+        "evaluator_version": "0.10.0",
+        "platform": "linux",
         "repeats": 3,
         "schema": "mcpeval.measurement-profile/v1",
         "skip_tools": []
@@ -710,7 +710,7 @@
         "version": "0.5.5",
         "bin": "mcp-server-wikipedia",
         "launch_sha256": "af0fe400514759dc6a46de663def69878307a0081017bacd36a34be2c7259875",
-        "report_sha256": "5ee1d807c3d9f9d7dd2bceb81c861323d8b54b4d4ddff5f5f58a00ff4e995bb2",
+        "report_sha256": "79d9ed5ef3a1a93f9b1a05ea84e8c62aac019e5feabe9e41732acb8cdd74c825",
         "prerequisites": []
       }
     }

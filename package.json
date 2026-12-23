@@ -1,8 +1,12 @@
 {
   "name": "@cavi-ai/mcp-eval",
-  "version": "0.9.1",
+  "version": "0.10.0",
   "description": "Checksummed native distribution of the MCP Eval CLI",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cavi-ai/mcp-eval.git"
+  },
   "homepage": "https://cavi-ai.xyz/products/mcp-eval/",
   "bugs": {
     "url": "https://cavi-ai.xyz/about/",

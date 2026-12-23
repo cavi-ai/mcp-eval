@@ -2,8 +2,12 @@
 
 ## Unreleased
 
+## 0.10.0 - 2026-12-23
+
 ### Fixed
 
+- The npm installer downloads binaries and checksums from GitHub Releases.
+- Installed binaries include the public readiness corpus for matching reports.
 - `mcpeval serve` `list_findings` advertises finding items as objects so the catalog stays within the context score floor. `get_finding` still advertises the full Finding schema.
 - `mcpeval serve` returns 400 when `Content-Length` is not an integer.
 
@@ -16,10 +20,16 @@
 ### Added
 
 - `mcpeval conformance` wraps `npx --yes @modelcontextprotocol/conformance@0.2.0 server` or reads an official `checks.json`. Readiness weights are unchanged.
+- The bundled readiness corpus measures 13 of 34 pinned public servers with MCP Eval 0.10.0 on Linux arm64.
 - `mcpeval fleet --confirm-read-only` attests that unannotated tools are read-only, so the standard battery calls them. The default remains unattested.
 - `mcpeval serve` `run_probe` accepts `confirm_read_only`, `skip_tools`, and inline `arguments`, matching the CLI standard-battery rules. Mutation and remote HTTP stay disabled.
 - Streamable HTTP sampling and elicitation probes answer server sub-requests with the same stub replies as stdio, including servers that wait for the reply POST before finishing the tool call.
 - `mcpeval serve` returns HTTP 503 when the worker queue is full.
+
+### Upgrade notes
+
+- Clients that read `structuredContent.text` from `list_findings` or `get_finding` should read the text content block or consume the Finding JSON in `structuredContent`.
+- Regenerate readiness baselines with 0.10.0 before using the readiness drop gate. Readiness comparisons require matching measurement profiles, including the evaluator version.
 
 ## 0.9.1 - 2026-11-23
 

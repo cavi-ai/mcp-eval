@@ -75,8 +75,12 @@ impl Corpus {
     pub fn load(path: &Path) -> anyhow::Result<Self> {
         let body = std::fs::read_to_string(path)
             .with_context(|| format!("reading corpus {}", path.display()))?;
+        Self::parse(&body)
+    }
+
+    fn parse(body: &str) -> anyhow::Result<Self> {
         let document: serde_json::Value =
-            serde_json::from_str(&body).context("parsing readiness corpus")?;
+            serde_json::from_str(body).context("parsing readiness corpus")?;
         let corpus: Self =
             serde_json::from_value(document.clone()).context("parsing readiness corpus")?;
         corpus.validate()?;
@@ -247,9 +251,7 @@ fn validate_provenance(document: &serde_json::Value) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Resolve the corpus in priority order: explicit override, MCPEVAL_HOME,
-/// repository default. Missing everywhere is a normal state — reports
-/// simply omit calibration context.
+/// Resolve an explicit corpus, one in `MCPEVAL_HOME`, or the bundled snapshot.
 pub fn resolve(explicit: Option<&Path>, home: &Path) -> Option<Corpus> {
     if let Some(path) = explicit {
         return Corpus::load(path).ok();
@@ -258,14 +260,7 @@ pub fn resolve(explicit: Option<&Path>, home: &Path) -> Option<Corpus> {
     if home_corpus.is_file() {
         return Corpus::load(&home_corpus).ok();
     }
-    // Repository default lives beside the crate; useful for development
-    // and for the canonical published corpus.
-    let repository_default =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("data/readiness-corpus.json");
-    if repository_default.is_file() {
-        return Corpus::load(&repository_default).ok();
-    }
-    None
+    Corpus::parse(include_str!("../data/readiness-corpus.json")).ok()
 }
 
 #[cfg(test)]

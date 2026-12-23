@@ -6,6 +6,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { releaseUrl } from "../../npm/install.mjs";
 
 const MODULE_PATH = fileURLToPath(import.meta.url);
 const DEFAULT_ROOT = path.resolve(path.dirname(MODULE_PATH), "../..");
@@ -34,10 +35,6 @@ function compareSemver(left, right) {
   return 0;
 }
 
-function releaseUrl(manifest, asset) {
-  return `https://github.com/${manifest.repository}/releases/download/${manifest.tag}/${asset.archive}`;
-}
-
 export function verifyChecksumCompanion(text, asset) {
   const match = /^([a-f0-9]{64})  ([^\r\n]+)\r?\n?$/u.exec(text);
   assert.ok(match, `invalid published checksum: ${asset.archive}`);
@@ -58,22 +55,22 @@ class Mcpeval < Formula
 
   on_macos do
     on_arm do
-      url "https://github.com/cavi-ai/mcp-eval/releases/download/${manifest.tag}/${asset("darwin-arm64").archive}"
+      url "${releaseUrl(manifest, asset("darwin-arm64"))}"
       sha256 "${asset("darwin-arm64").sha256}"
     end
     on_intel do
-      url "https://github.com/cavi-ai/mcp-eval/releases/download/${manifest.tag}/${asset("darwin-x64").archive}"
+      url "${releaseUrl(manifest, asset("darwin-x64"))}"
       sha256 "${asset("darwin-x64").sha256}"
     end
   end
 
   on_linux do
     on_arm do
-      url "https://github.com/cavi-ai/mcp-eval/releases/download/${manifest.tag}/${asset("linux-arm64").archive}"
+      url "${releaseUrl(manifest, asset("linux-arm64"))}"
       sha256 "${asset("linux-arm64").sha256}"
     end
     on_intel do
-      url "https://github.com/cavi-ai/mcp-eval/releases/download/${manifest.tag}/${asset("linux-x64").archive}"
+      url "${releaseUrl(manifest, asset("linux-x64"))}"
       sha256 "${asset("linux-x64").sha256}"
     end
   end
@@ -124,6 +121,8 @@ export async function verifyDistribution({ root = DEFAULT_ROOT, gitRoot = root, 
   assert.equal(manifest.tag, `v${manifest.version}`);
   assert.match(manifest.commit, COMMIT);
   assert.equal(npmPackage.name, manifest.package);
+  const repositoryUrl = npmPackage.repository?.url?.replace(/^git\+/u, "").replace(/\.git$/u, "");
+  assert.equal(repositoryUrl, `https://github.com/${RELEASE_REPOSITORY}`, "npm repository URL must match the trusted publishing repository");
   assert.equal(npmPackage.version, cargoVersion, "package.json and Cargo.toml disagree on the version");
   if (strict) {
     // Publishing: the manifest must describe exactly the version being packed.

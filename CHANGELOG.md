@@ -4,6 +4,7 @@
 
 ### Added
 
+- `mcpeval fleet --confirm-read-only` attests that unannotated tools are read-only, so the standard battery calls them. The default remains unattested.
 - `mcpeval serve` `run_probe` accepts `confirm_read_only`, `skip_tools`, and inline `arguments`, matching the CLI standard-battery rules. Mutation and remote HTTP stay disabled.
 
 ### Changed

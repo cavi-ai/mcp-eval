@@ -122,6 +122,12 @@ fn write_chunk(stream: &mut TcpStream, data: &str) {
 
 #[test]
 fn observing_sse_answers_sampling_before_the_tool_result() {
+    for line_ending in ["\n", "\r\n", "\r"] {
+        exercise_observing_sse(line_ending);
+    }
+}
+
+fn exercise_observing_sse(line_ending: &'static str) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let endpoint = format!("http://{}/mcp", listener.local_addr().unwrap());
     let server = std::thread::spawn(move || {
@@ -161,7 +167,9 @@ fn observing_sse_answers_sampling_before_the_tool_result() {
                         "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
                     )
                     .unwrap();
-                    write_chunk(&mut stream, &format!("data: {sub}\n\n"));
+                    write_chunk(&mut stream, &format!("event: message{line_ending}"));
+                    write_chunk(&mut stream, &format!("data: {sub}{line_ending}"));
+                    write_chunk(&mut stream, line_ending);
                     let (mut reply_stream, _) = listener.accept().unwrap();
                     let (_, reply) = read_request(&reply_stream);
                     reply_stream
@@ -172,7 +180,10 @@ fn observing_sse_answers_sampling_before_the_tool_result() {
                         "jsonrpc":"2.0","id":request["id"],
                         "result":{"content":[{"type":"text","text":"sampled"}],"structuredContent":{"ok":true}}
                     });
-                    write_chunk(&mut stream, &format!("data: {done}\n\n"));
+                    write_chunk(
+                        &mut stream,
+                        &format!("data: {done}{line_ending}{line_ending}"),
+                    );
                     write_chunk(&mut stream, "");
                 }
                 _ => panic!("unexpected method {}", request["method"]),
@@ -204,6 +215,38 @@ fn observing_sse_answers_sampling_before_the_tool_result() {
     }
     assert_eq!(requests, 1);
     server.join().unwrap();
+}
+
+#[test]
+fn observing_sse_rejects_invalid_sub_request_envelopes() {
+    for (version, sub_id) in [("1.0", json!("sub-1")), ("2.0", Value::Null)] {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = format!("http://{}/mcp", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let (_, request) = read_request(&stream);
+            let sub = json!({"jsonrpc":version,"id":sub_id,"method":"sampling/createMessage"});
+            let done = json!({"jsonrpc":"2.0","id":request["id"],"result":{"content":[]}});
+            let body = format!("data: {sub}\n\ndata: {done}\n\n");
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+        });
+        let mut client = HttpMcpClient::connect(&endpoint, false).unwrap();
+        let error = client
+            .call_tool_observing(
+                "sampled_read",
+                &json!({}),
+                &mut |_, _| panic!("observer called for an invalid sub-request"),
+                1,
+            )
+            .unwrap_err();
+        assert_eq!(error.to_string(), "invalid MCP server sub-request");
+        server.join().unwrap();
+    }
 }
 
 #[test]

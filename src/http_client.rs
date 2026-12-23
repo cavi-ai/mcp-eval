@@ -296,13 +296,14 @@ impl HttpMcpClient {
         let mut reader = BufReader::new(reader.take((MAX_RESPONSE_BYTES + 1) as u64));
         let mut bytes = 0;
         let mut server_requests = 0u64;
-        let mut event = String::new();
+        let mut event = Vec::new();
+        let mut line_start = 0;
+        let mut after_cr = false;
         loop {
             if let Some(budget) = &self.budget {
                 budget.check()?;
             }
-            let mut line = String::new();
-            let read = reader.read_line(&mut line).map_err(|error| {
+            let buffered = reader.fill_buf().map_err(|error| {
                 let failure = if error.kind() == std::io::ErrorKind::TimedOut {
                     TransportFailure::Timeout
                 } else {
@@ -312,18 +313,35 @@ impl HttpMcpClient {
                     .context(failure)
                     .context("reading the MCP HTTP response")
             })?;
-            if read == 0 {
+            if buffered.is_empty() {
                 bail!("tools/call stream ended without the tool response");
             }
-            bytes += read;
+            // Dispatch at CR without waiting for more data. If the next
+            // byte is LF, it belongs to the same line ending.
+            let skip_lf = usize::from(after_cr && buffered[0] == b'\n');
+            let buffered = &buffered[skip_lf..];
+            let line_end = buffered
+                .iter()
+                .position(|byte| matches!(byte, b'\r' | b'\n'))
+                .unwrap_or(buffered.len());
+            let ending = buffered.get(line_end).copied();
+            let consumed = skip_lf + line_end + usize::from(ending.is_some());
+            bytes += consumed;
             if bytes > MAX_RESPONSE_BYTES {
                 bail!("MCP HTTP response exceeded the size limit");
             }
-            event.push_str(&line);
-            if line != "\n" && line != "\r\n" {
+            event.extend_from_slice(&buffered[..line_end]);
+            reader.consume(consumed);
+            after_cr = ending == Some(b'\r');
+            if ending.is_none() {
                 continue;
             }
-            for frame in sse_frames(event.as_bytes())? {
+            if event.len() != line_start {
+                event.push(b'\n');
+                line_start = event.len();
+                continue;
+            }
+            for frame in sse_frames(&event)? {
                 if let Some(response) = self.observe_frame(
                     &frame,
                     id,
@@ -335,6 +353,7 @@ impl HttpMcpClient {
                 }
             }
             event.clear();
+            line_start = 0;
         }
     }
 
@@ -357,17 +376,25 @@ impl HttpMcpClient {
         let Some(method) = object.get("method").and_then(Value::as_str) else {
             return Ok(None);
         };
-        if method.starts_with("notifications/") || !object.contains_key("id") {
+        if method.starts_with("notifications/") {
             return Ok(None);
+        }
+        let Some(request_id) = object.get("id") else {
+            return Ok(None);
+        };
+        if object.get("jsonrpc").and_then(Value::as_str) != Some("2.0")
+            || !(request_id.is_string() || request_id.is_i64() || request_id.is_u64())
+        {
+            bail!("invalid MCP server sub-request");
         }
         *server_requests += 1;
         if *server_requests > max_server_requests {
             bail!("server issued more sub-requests than the declared bound");
         }
         let reply = match respond(method, object.get("params").unwrap_or(&Value::Null)) {
-            Some(result) => json!({"jsonrpc": "2.0", "id": object.get("id"), "result": result}),
+            Some(result) => json!({"jsonrpc": "2.0", "id": request_id, "result": result}),
             None => json!({
-                "jsonrpc": "2.0", "id": object.get("id"),
+                "jsonrpc": "2.0", "id": request_id,
                 "error": {"code": -32601, "message": "method unavailable"}
             }),
         };

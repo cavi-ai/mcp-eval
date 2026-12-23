@@ -917,7 +917,7 @@ fn read_request(stream: &mut TcpStream) -> anyhow::Result<ServeRequest> {
         }
         if let Some((name, value)) = line.trim_end_matches(['\r', '\n']).split_once(':') {
             if name.eq_ignore_ascii_case("content-length") {
-                content_length = value.trim().parse().unwrap_or(0);
+                content_length = value.trim().parse().context("invalid Content-Length")?;
             } else {
                 provenance.record(name, value);
             }

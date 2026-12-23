@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- `mcpeval serve` returns 400 when `Content-Length` is not an integer.
+
 ## 0.9.1 - 2026-11-23
 
 ### Fixed

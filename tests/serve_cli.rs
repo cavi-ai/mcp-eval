@@ -1252,3 +1252,37 @@ fn forged_cross_origin_run_probe_never_launches_its_command() {
     std::thread::sleep(std::time::Duration::from_millis(300));
     assert!(!marker.exists(), "the forged request launched its command");
 }
+
+#[test]
+fn invalid_content_length_returns_400() {
+    let dir = home();
+    let (_server, port) = start_serve(&dir, &[]);
+    let body = br#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#;
+    let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    write!(
+        stream,
+        "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nContent-Length: abc\r\nConnection: close\r\n\r\n"
+    )
+    .unwrap();
+    stream.write_all(body).unwrap();
+    stream.flush().unwrap();
+    let mut reader = BufReader::new(stream);
+    let mut status_line = String::new();
+    reader.read_line(&mut status_line).unwrap();
+    assert!(status_line.starts_with("HTTP/1.1 400"), "{status_line}");
+    let mut content_length = 0usize;
+    loop {
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        if line == "\r\n" {
+            break;
+        }
+        if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+            content_length = value.trim().parse().unwrap();
+        }
+    }
+    let mut raw = vec![0; content_length];
+    reader.read_exact(&mut raw).unwrap();
+    let response: Value = serde_json::from_slice(&raw).unwrap();
+    assert_eq!(response["error"], "invalid request", "{response}");
+}

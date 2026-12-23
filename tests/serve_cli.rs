@@ -1358,3 +1358,21 @@ fn forged_cross_origin_run_probe_never_launches_its_command() {
     std::thread::sleep(std::time::Duration::from_millis(300));
     assert!(!marker.exists(), "the forged request launched its command");
 }
+
+#[test]
+fn invalid_content_length_returns_400() {
+    let dir = home();
+    let (_server, port) = start_serve(&dir, &[]);
+    let body = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#;
+    let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let request = format!(
+        "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nContent-Length: abc\r\nConnection: close\r\n\r\n{body}"
+    );
+    stream.write_all(request.as_bytes()).unwrap();
+
+    let mut response = String::new();
+    stream.read_to_string(&mut response).unwrap();
+    let (headers, body) = response.split_once("\r\n\r\n").unwrap();
+    assert!(headers.starts_with("HTTP/1.1 400 "), "{headers}");
+    assert_eq!(body, r#"{"error":"invalid request"}"#);
+}

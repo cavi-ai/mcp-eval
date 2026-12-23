@@ -78,11 +78,18 @@ pub fn run(listen: String, allow_spawn: bool) -> anyhow::Result<()> {
         tools: tools(allow_spawn),
         evaluation: Mutex::new(()),
     };
-    crate::serve_workers::run(listener, move |stream| {
-        stream.set_read_timeout(Some(IO_TIMEOUT)).ok();
-        stream.set_write_timeout(Some(IO_TIMEOUT)).ok();
-        let _ = handle_connection(stream, &server);
-    })
+    crate::serve_workers::run(
+        listener,
+        move |stream| {
+            stream.set_read_timeout(Some(IO_TIMEOUT)).ok();
+            stream.set_write_timeout(Some(IO_TIMEOUT)).ok();
+            let _ = handle_connection(stream, &server);
+        },
+        |stream| {
+            stream.set_write_timeout(Some(IO_TIMEOUT)).ok();
+            let _ = write_http(stream, 503, &json!({"error": "queue full"}));
+        },
+    )
 }
 
 fn handle_connection(stream: &mut TcpStream, server: &Server) -> anyhow::Result<()> {
@@ -990,6 +997,7 @@ fn write_http(stream: &mut TcpStream, status: u16, payload: &Value) -> anyhow::R
         404 => "Not Found",
         405 => "Method Not Allowed",
         415 => "Unsupported Media Type",
+        503 => "Service Unavailable",
         _ => "Response",
     };
     write!(

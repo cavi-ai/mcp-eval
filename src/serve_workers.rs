@@ -45,16 +45,17 @@ impl WorkerPool {
     }
 
     /// Shed excess connections immediately; never queue unbounded sockets
-    /// or create one thread per incoming connection.
-    fn submit(&self, stream: TcpStream) -> anyhow::Result<bool> {
+    /// or create one thread per incoming connection. A full queue returns
+    /// the rejected stream so the caller can answer before closing it.
+    fn submit(&self, stream: TcpStream) -> anyhow::Result<Option<TcpStream>> {
         match self
             .sender
             .as_ref()
             .context("MCP HTTP workers stopped")?
             .try_send(stream)
         {
-            Ok(()) => Ok(true),
-            Err(mpsc::TrySendError::Full(_)) => Ok(false),
+            Ok(()) => Ok(None),
+            Err(mpsc::TrySendError::Full(stream)) => Ok(Some(stream)),
             Err(mpsc::TrySendError::Disconnected(_)) => anyhow::bail!("MCP HTTP workers stopped"),
         }
     }
@@ -72,10 +73,13 @@ impl Drop for WorkerPool {
 pub(crate) fn run(
     listener: TcpListener,
     handler: impl Fn(&mut TcpStream) + Send + Sync + 'static,
+    overload: impl Fn(&mut TcpStream),
 ) -> anyhow::Result<()> {
     let pool = WorkerPool::new(handler)?;
     for connection in listener.incoming() {
-        pool.submit(connection.context("accepting MCP connection")?)?;
+        if let Some(mut stream) = pool.submit(connection.context("accepting MCP connection")?)? {
+            overload(&mut stream);
+        }
     }
     Ok(())
 }
@@ -102,7 +106,7 @@ mod tests {
     }
 
     #[test]
-    fn a_full_queue_closes_excess_connections_and_shutdown_joins_workers() {
+    fn a_full_queue_returns_excess_connections_and_shutdown_joins_workers() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let release = Arc::new((Mutex::new(false), Condvar::new()));
         let gate = Arc::clone(&release);
@@ -122,17 +126,19 @@ mod tests {
         let mut clients = Vec::new();
         for _ in 0..WORKERS {
             let (client, server) = connection(&listener);
-            assert!(pool.submit(server).unwrap());
+            assert!(pool.submit(server).unwrap().is_none());
             clients.push(client);
             observed.recv_timeout(Duration::from_secs(2)).unwrap();
         }
         for _ in 0..QUEUED_CONNECTIONS {
             let (client, server) = connection(&listener);
-            assert!(pool.submit(server).unwrap());
+            assert!(pool.submit(server).unwrap().is_none());
             clients.push(client);
         }
         let (mut excess, server) = connection(&listener);
-        assert!(!pool.submit(server).unwrap());
+        let rejected = pool.submit(server).unwrap();
+        assert!(rejected.is_some());
+        drop(rejected);
         excess
             .set_read_timeout(Some(Duration::from_secs(1)))
             .unwrap();

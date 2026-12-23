@@ -92,7 +92,7 @@ grant mutation permission.
 - Four HTTP workers keep data queries responsive during an evaluation.
 - Only one evaluation runs at a time; an overlapping request receives an error
   to retry after it finishes.
-- At most sixteen connections wait for a worker; excess connections are closed.
+- At most sixteen connections wait for a worker; excess connections receive HTTP 503.
 - Headers and bodies share a five-second request deadline.
 
 Every probe, score, verification, and scaffold operation shares a five-minute

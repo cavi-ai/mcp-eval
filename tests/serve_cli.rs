@@ -1252,3 +1252,99 @@ fn forged_cross_origin_run_probe_never_launches_its_command() {
     std::thread::sleep(std::time::Duration::from_millis(300));
     assert!(!marker.exists(), "the forged request launched its command");
 }
+
+/// Four workers plus sixteen queued connections fill the serve pool.
+/// Incomplete bodies keep those sockets occupied until the request deadline.
+fn hold_serve_queue(port: u16) -> Vec<std::net::TcpStream> {
+    let mut held = Vec::new();
+    for _ in 0..20 {
+        let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        write!(
+            stream,
+            "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n"
+        )
+        .unwrap();
+        stream.flush().unwrap();
+        held.push(stream);
+    }
+    held
+}
+
+fn overload_response(port: u16) -> std::io::Result<(u16, Value)> {
+    let mut stream = std::net::TcpStream::connect(("127.0.0.1", port))?;
+    stream.set_read_timeout(Some(std::time::Duration::from_secs(2)))?;
+    stream.set_write_timeout(Some(std::time::Duration::from_secs(2)))?;
+    let body = br#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#;
+    write!(
+        stream,
+        "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    )?;
+    stream.write_all(body)?;
+    stream.flush()?;
+    let mut reader = BufReader::new(stream);
+    let mut status_line = String::new();
+    let read = reader.read_line(&mut status_line)?;
+    if read == 0 {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::UnexpectedEof,
+            "serve closed the excess connection",
+        ));
+    }
+    let status = status_line
+        .split_whitespace()
+        .nth(1)
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, status_line.clone()))?
+        .parse()
+        .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
+    let mut content_length = 0usize;
+    loop {
+        let mut line = String::new();
+        reader.read_line(&mut line)?;
+        if line == "\r\n" {
+            break;
+        }
+        if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+            content_length = value
+                .trim()
+                .parse()
+                .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
+        }
+    }
+    let mut raw = vec![0; content_length];
+    reader.read_exact(&mut raw)?;
+    let parsed = if raw.is_empty() {
+        Value::Null
+    } else {
+        serde_json::from_slice(&raw)
+            .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?
+    };
+    Ok((status, parsed))
+}
+
+#[test]
+fn full_serve_queue_returns_503() {
+    let dir = home();
+    let (_server, port) = start_serve(&dir, &[]);
+    let _held = hold_serve_queue(port);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    loop {
+        match overload_response(port) {
+            Ok((503, body)) => {
+                assert_eq!(body, json!({"error": "queue full"}));
+                return;
+            }
+            Ok((200, _)) => {} // queue not full yet
+            Ok((status, body)) => panic!("unexpected overload status {status}: {body}"),
+            Err(error) => {
+                if std::time::Instant::now() >= deadline {
+                    panic!("filled serve queue dropped the excess connection: {error}");
+                }
+            }
+        }
+        if std::time::Instant::now() >= deadline {
+            panic!("filled serve queue never returned 503");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}

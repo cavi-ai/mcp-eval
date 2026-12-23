@@ -138,6 +138,16 @@ fn fleet_confirm_read_only_exercises_unannotated_tools() {
         "{unattested_calls}"
     );
 
+    let library_log = dir.join("library.log");
+    write_config(&library_log);
+    let library_fleet = mcpeval::fleet::run(&config, false).unwrap();
+    assert_eq!(library_fleet.servers[0].readiness, Some(unattested_score));
+    let library_calls = std::fs::read_to_string(&library_log).unwrap_or_default();
+    assert!(
+        !library_calls.lines().any(|tool| tool == "read_counter"),
+        "{library_calls}"
+    );
+
     write_config(&attested_log);
     let attested = fleet(true);
     assert_eq!(attested.status.code(), Some(0), "{attested:?}");

@@ -165,7 +165,17 @@ fn expand(text: &str) -> Result<String, &'static str> {
 }
 
 /// Score every launchable entry of the config at `path`.
-pub fn run(path: &Path, allow_remote_http: bool, confirm_read_only: bool) -> anyhow::Result<Fleet> {
+pub fn run(path: &Path, allow_remote_http: bool) -> anyhow::Result<Fleet> {
+    run_with_attestation(path, allow_remote_http, false)
+}
+
+/// Score a fleet with optional read-only attestation for tools without
+/// `readOnlyHint` whose `destructiveHint` is absent or false.
+pub fn run_with_attestation(
+    path: &Path,
+    allow_remote_http: bool,
+    confirm_read_only: bool,
+) -> anyhow::Result<Fleet> {
     let Config {
         entries,
         mut skipped,

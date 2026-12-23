@@ -324,8 +324,8 @@ pub enum Command {
         /// Allow remote HTTPS endpoints the config lists.
         #[arg(long)]
         allow_remote_http: bool,
-        /// Attest that tools annotated with neither readOnlyHint nor
-        /// destructiveHint are read-only, so the standard battery calls them.
+        /// Attest that tools without readOnlyHint are read-only when
+        /// destructiveHint is absent or false, so the standard battery calls them.
         #[arg(long)]
         confirm_read_only: bool,
     },

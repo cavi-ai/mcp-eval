@@ -448,7 +448,11 @@ fn run() -> anyhow::Result<()> {
             allow_remote_http,
             confirm_read_only,
         } => {
-            let fleet = mcpeval::fleet::run(&config, allow_remote_http, confirm_read_only)?;
+            let fleet = mcpeval::fleet::run_with_attestation(
+                &config,
+                allow_remote_http,
+                confirm_read_only,
+            )?;
             match format {
                 cli::FleetFormat::Text => print!("{}", mcpeval::fleet::render_text(&fleet)),
                 cli::FleetFormat::Json => print!("{}", mcpeval::fleet::render_json(&fleet)?),

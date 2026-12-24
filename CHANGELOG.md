@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- Argument synthesis satisfies root `if`/`then`/`else` and a conforming root `examples` entry, so a tool whose required-only object fails the complete schema can still be called.
+
 ## 0.10.0 - 2026-12-23
 
 ### Fixed

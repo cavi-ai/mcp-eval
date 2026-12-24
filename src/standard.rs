@@ -611,13 +611,112 @@ impl InputBudget {
 
 /// Valid arguments built from `schema` alone: every required property,
 /// deterministically. None when a required property has no rule.
+///
+/// A required-only object is tried first. When that candidate fails the
+/// complete schema, a conforming root `examples` entry is used, then the
+/// `if`/`then` and `if`/`else` branches. Each candidate is validated
+/// against the complete input schema before it is returned.
 pub fn synthesize(schema: &Value) -> Option<Value> {
     let mut budget = InputBudget {
         bytes: MAX_INPUT_BYTES,
         nodes: MAX_INPUT_NODES,
     };
     let arguments = object_value(schema, schema, 0, &mut budget)?;
-    crate::schema::conforms(schema, &arguments).then_some(arguments)
+    if crate::schema::conforms(schema, &arguments) {
+        return Some(arguments);
+    }
+    if let Some(example) = conforming_example(schema, &mut budget) {
+        return Some(example);
+    }
+    for take_then in [true, false] {
+        if let Some(candidate) = conditional_value(schema, take_then, &mut budget) {
+            if crate::schema::conforms(schema, &candidate) {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
+fn conforming_example(schema: &Value, budget: &mut InputBudget) -> Option<Value> {
+    for example in schema.get("examples")?.as_array()? {
+        if crate::schema::conforms(schema, example) {
+            budget.value(example, 0)?;
+            return Some(example.clone());
+        }
+    }
+    None
+}
+
+/// One `if`/`then` or `if`/`else` candidate. The then-branch includes the
+/// fields `if` requires; the else-branch omits them so `if` does not match.
+fn conditional_value(schema: &Value, take_then: bool, budget: &mut InputBudget) -> Option<Value> {
+    schema.get("if")?;
+    let mut arguments = object_value(schema, schema, 0, budget)?
+        .as_object()?
+        .clone();
+    if take_then {
+        fill_required(schema, schema.get("if"), &mut arguments, budget)?;
+        fill_required(schema, schema.get("then"), &mut arguments, budget)?;
+        drop_forbidden(schema.get("then"), &mut arguments);
+    } else {
+        if let Some(required) = schema
+            .get("if")
+            .and_then(|condition| condition.get("required"))
+            .and_then(Value::as_array)
+        {
+            for name in required.iter().filter_map(Value::as_str) {
+                arguments.remove(name);
+            }
+        }
+        fill_required(schema, schema.get("else"), &mut arguments, budget)?;
+        drop_forbidden(schema.get("else"), &mut arguments);
+    }
+    Some(Value::Object(arguments))
+}
+
+fn fill_required(
+    root: &Value,
+    branch: Option<&Value>,
+    arguments: &mut serde_json::Map<String, Value>,
+    budget: &mut InputBudget,
+) -> Option<()> {
+    let Some(branch) = branch else {
+        return Some(());
+    };
+    let properties = root.get("properties").and_then(Value::as_object);
+    for name in branch
+        .get("required")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let name = name.as_str()?;
+        if arguments.contains_key(name) {
+            continue;
+        }
+        let property = properties?.get(name)?;
+        budget.charge(name.len().checked_mul(6)?.checked_add(4)?)?;
+        arguments.insert(
+            name.to_owned(),
+            synthesize_value(property, root, 1, budget)?,
+        );
+    }
+    Some(())
+}
+
+fn drop_forbidden(branch: Option<&Value>, arguments: &mut serde_json::Map<String, Value>) {
+    let Some(properties) = branch
+        .and_then(|branch| branch.get("properties"))
+        .and_then(Value::as_object)
+    else {
+        return;
+    };
+    for (name, schema) in properties {
+        if schema == &Value::Bool(false) {
+            arguments.remove(name);
+        }
+    }
 }
 
 fn object_value(
@@ -1653,6 +1752,70 @@ mod tests {
                              "properties": {"next": {"$ref": "#"}}});
         assert_eq!(synthesize(&endless), None);
         assert_eq!(synthesize(&json!({"type": "object"})), Some(json!({})));
+    }
+
+    #[test]
+    fn synthesis_satisfies_if_then_else_scope() {
+        let schema = json!({
+            "type": "object",
+            "required": ["url"],
+            "properties": {
+                "url": {"type": "string", "minLength": 1},
+                "workflowHandle": {"type": "string", "minLength": 35, "maxLength": 35},
+                "sessionId": {"type": "string", "format": "uuid"},
+                "pageId": {"type": "string", "format": "uuid"},
+                "workflowId": {"type": "string", "format": "uuid"}
+            },
+            "if": {"required": ["workflowHandle"]},
+            "then": {"properties": {"sessionId": false, "pageId": false, "workflowId": false}},
+            "else": {"required": ["sessionId", "pageId", "workflowId"]}
+        });
+        let synthesized = synthesize(&schema).expect("if/then/else scope must synthesize");
+        assert!(
+            crate::schema::conforms(&schema, &synthesized),
+            "{synthesized}"
+        );
+        assert_eq!(synthesized["url"], "mcpeval");
+        assert!(synthesized.get("workflowHandle").is_some());
+        assert!(synthesized.get("sessionId").is_none());
+
+        let optional = json!({
+            "type": "object",
+            "required": [],
+            "properties": {
+                "workflowHandle": {"type": "string", "minLength": 35, "maxLength": 35},
+                "sessionId": {"type": "string"},
+                "pageId": {"type": "string"},
+                "workflowId": {"type": "string"}
+            },
+            "additionalProperties": false,
+            "if": {"required": ["workflowHandle"]},
+            "then": {"properties": {"sessionId": false, "pageId": false, "workflowId": false}},
+            "else": {"required": ["sessionId", "pageId", "workflowId"]}
+        });
+        let synthesized = synthesize(&optional).expect("optional XOR scope must synthesize");
+        assert!(
+            crate::schema::conforms(&optional, &synthesized),
+            "{synthesized}"
+        );
+    }
+
+    #[test]
+    fn synthesis_uses_a_conforming_schema_example() {
+        let schema = json!({
+            "type": "object",
+            "properties": {
+                "workflowHandle": {"type": "string", "minLength": 35, "maxLength": 35}
+            },
+            "examples": [{"workflowHandle": "wf_0123456789abcdef0123456789abcdef"}],
+            "if": {"required": ["workflowHandle"]},
+            "then": {"properties": {"sessionId": false}},
+            "else": {"required": ["sessionId"], "properties": {"sessionId": {"type": "string"}}}
+        });
+        assert_eq!(
+            synthesize(&schema),
+            Some(json!({"workflowHandle": "wf_0123456789abcdef0123456789abcdef"}))
+        );
     }
 
     #[test]

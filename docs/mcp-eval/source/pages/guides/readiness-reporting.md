@@ -298,10 +298,12 @@ property takes the first rule that applies:
    nested objects the same way.
 
 Every synthesized candidate is validated against the complete input schema
-before the call. Invalid defaults, examples, or constraints leave the tool
-unexercised. External schema references are disabled; local references are
-supported. A required string with only a `pattern`, or a property with no rule,
-leaves the tool unexercised (`coverage-unsynthesizable`).
+before the call. If the required-only object fails that check, the battery
+tries a conforming root `examples` entry, then the `if`/`then` branch, then
+the `if`/`else` branch. Invalid defaults, examples, or constraints leave the
+tool unexercised. External schema references are disabled; local references
+are supported. A required string with only a `pattern`, or a property with
+no rule, leaves the tool unexercised (`coverage-unsynthesizable`).
 
 A tool whose synthesized arguments fail every call is called once more with
 values other tools returned, for example an ID a list tool printed:

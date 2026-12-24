@@ -572,12 +572,20 @@ const MAX_INPUT_NODES: usize = 4096;
 const MAX_ARRAY_ITEMS: u64 = 256;
 const MAX_STRING_BYTES: u64 = 16 * 1024;
 
+#[derive(Clone, Copy)]
 struct InputBudget {
     bytes: usize,
     nodes: usize,
 }
 
 impl InputBudget {
+    fn new() -> Self {
+        Self {
+            bytes: MAX_INPUT_BYTES,
+            nodes: MAX_INPUT_NODES,
+        }
+    }
+
     fn charge(&mut self, bytes: usize) -> Option<()> {
         self.bytes = self.bytes.checked_sub(bytes)?;
         self.nodes = self.nodes.checked_sub(1)?;
@@ -609,118 +617,39 @@ impl InputBudget {
     }
 }
 
-/// Valid arguments built from `schema` alone: every required property,
-/// deterministically. None when a required property has no rule.
-///
-/// A required-only object is tried first. When that candidate fails the
-/// complete schema, a conforming root `examples` entry is used, then the
-/// `if`/`then` and `if`/`else` branches. Each candidate is validated
-/// against the complete input schema before it is returned.
+/// Try required properties, root examples, then conditional branches.
+/// Each argument object gets its own budget and must pass the full schema.
 pub fn synthesize(schema: &Value) -> Option<Value> {
-    let mut budget = InputBudget {
-        bytes: MAX_INPUT_BYTES,
-        nodes: MAX_INPUT_NODES,
+    let validator = crate::schema::compile(schema).ok()?;
+    let candidate = |scopes: &[&Value]| {
+        object_value(scopes, schema, 0, &mut InputBudget::new())
+            .filter(|arguments| validator.is_valid(arguments))
     };
-    let arguments = object_value(schema, schema, 0, &mut budget)?;
-    if crate::schema::conforms(schema, &arguments) {
+    if let Some(arguments) = candidate(&[schema]) {
         return Some(arguments);
     }
-    if let Some(example) = conforming_example(schema, &mut budget) {
-        return Some(example);
-    }
-    for take_then in [true, false] {
-        if let Some(candidate) = conditional_value(schema, take_then, &mut budget) {
-            if crate::schema::conforms(schema, &candidate) {
-                return Some(candidate);
+    if let Some(examples) = schema.get("examples").and_then(Value::as_array) {
+        for example in examples {
+            if example.is_object()
+                && InputBudget::new().value(example, 0).is_some()
+                && validator.is_valid(example)
+            {
+                return Some(example.clone());
             }
         }
     }
-    None
+
+    // Only the then candidate adds fields required by the condition.
+    // Both candidates keep every root requirement, even those tested by if.
+    let condition = schema.get("if")?;
+    candidate(&[&schema["then"], schema, condition])
+        .or_else(|| candidate(&[schema.get("else")?, schema]))
 }
 
-fn conforming_example(schema: &Value, budget: &mut InputBudget) -> Option<Value> {
-    for example in schema.get("examples")?.as_array()? {
-        if crate::schema::conforms(schema, example) {
-            budget.value(example, 0)?;
-            return Some(example.clone());
-        }
-    }
-    None
-}
-
-/// One `if`/`then` or `if`/`else` candidate. The then-branch includes the
-/// fields `if` requires; the else-branch omits them so `if` does not match.
-fn conditional_value(schema: &Value, take_then: bool, budget: &mut InputBudget) -> Option<Value> {
-    schema.get("if")?;
-    let mut arguments = object_value(schema, schema, 0, budget)?
-        .as_object()?
-        .clone();
-    if take_then {
-        fill_required(schema, schema.get("if"), &mut arguments, budget)?;
-        fill_required(schema, schema.get("then"), &mut arguments, budget)?;
-        drop_forbidden(schema.get("then"), &mut arguments);
-    } else {
-        if let Some(required) = schema
-            .get("if")
-            .and_then(|condition| condition.get("required"))
-            .and_then(Value::as_array)
-        {
-            for name in required.iter().filter_map(Value::as_str) {
-                arguments.remove(name);
-            }
-        }
-        fill_required(schema, schema.get("else"), &mut arguments, budget)?;
-        drop_forbidden(schema.get("else"), &mut arguments);
-    }
-    Some(Value::Object(arguments))
-}
-
-fn fill_required(
-    root: &Value,
-    branch: Option<&Value>,
-    arguments: &mut serde_json::Map<String, Value>,
-    budget: &mut InputBudget,
-) -> Option<()> {
-    let Some(branch) = branch else {
-        return Some(());
-    };
-    let properties = root.get("properties").and_then(Value::as_object);
-    for name in branch
-        .get("required")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-    {
-        let name = name.as_str()?;
-        if arguments.contains_key(name) {
-            continue;
-        }
-        let property = properties?.get(name)?;
-        budget.charge(name.len().checked_mul(6)?.checked_add(4)?)?;
-        arguments.insert(
-            name.to_owned(),
-            synthesize_value(property, root, 1, budget)?,
-        );
-    }
-    Some(())
-}
-
-fn drop_forbidden(branch: Option<&Value>, arguments: &mut serde_json::Map<String, Value>) {
-    let Some(properties) = branch
-        .and_then(|branch| branch.get("properties"))
-        .and_then(Value::as_object)
-    else {
-        return;
-    };
-    for (name, schema) in properties {
-        if schema == &Value::Bool(false) {
-            arguments.remove(name);
-        }
-    }
-}
-
+/// Combine required names across the applicable schemas. Prefer a branch's
+/// property rule, falling back to the other scopes if it only adds constraints.
 fn object_value(
-    schema: &Value,
+    scopes: &[&Value],
     root: &Value,
     depth: usize,
     budget: &mut InputBudget,
@@ -729,21 +658,25 @@ fn object_value(
         return None;
     }
     budget.charge(2)?;
-    let properties = schema.get("properties").and_then(Value::as_object);
     let mut arguments = serde_json::Map::new();
-    for name in schema
-        .get("required")
-        .and_then(Value::as_array)
-        .into_iter()
+    for name in scopes
+        .iter()
+        .filter_map(|scope| scope.get("required")?.as_array())
         .flatten()
     {
         let name = name.as_str()?;
-        let property = properties?.get(name)?;
+        if arguments.contains_key(name) {
+            continue;
+        }
         budget.charge(name.len().checked_mul(6)?.checked_add(4)?)?;
-        arguments.insert(
-            name.to_owned(),
-            synthesize_value(property, root, depth + 1, budget)?,
-        );
+        let value = scopes.iter().find_map(|scope| {
+            let property = scope.get("properties")?.get(name)?;
+            let mut remaining = *budget;
+            let value = synthesize_value(property, root, depth + 1, &mut remaining)?;
+            *budget = remaining;
+            Some(value)
+        })?;
+        arguments.insert(name.to_owned(), value);
     }
     Some(Value::Object(arguments))
 }
@@ -822,7 +755,7 @@ fn synthesize_value(
             }
             Some(Value::Array(items))
         }
-        "object" => object_value(schema, root, depth, budget),
+        "object" => object_value(&[schema], root, depth, budget),
         "null" => {
             budget.charge(4)?;
             Some(Value::Null)
@@ -1816,6 +1749,90 @@ mod tests {
             synthesize(&schema),
             Some(json!({"workflowHandle": "wf_0123456789abcdef0123456789abcdef"}))
         );
+    }
+
+    #[test]
+    fn synthesis_skips_non_object_invalid_and_oversized_examples() {
+        // Without an explicit type, even null satisfies minProperties.
+        let mut schema = json!({
+            "properties": {"q": {"type": "string"}},
+            "minProperties": 1,
+            "examples": [null, 1, [], {"q": 1}, {"q": "x".repeat(11_000)}]
+        });
+        assert_eq!(synthesize(&schema), None);
+        schema["examples"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"q": "ok"}));
+        assert_eq!(synthesize(&schema), Some(json!({"q": "ok"})));
+    }
+
+    #[test]
+    fn synthesis_can_use_an_example_when_a_required_value_has_no_rule() {
+        let schema = json!({
+            "type": "object", "required": ["code"],
+            "properties": {"code": {"type": "string", "pattern": "^[A-Z]{3}$"}},
+            "examples": [{"code": "ABC"}]
+        });
+        assert_eq!(synthesize(&schema), Some(json!({"code": "ABC"})));
+    }
+
+    #[test]
+    fn synthesis_keeps_root_requirements_in_else() {
+        let schema = json!({
+            "type": "object", "required": ["kind"],
+            "properties": {
+                "kind": {"enum": ["local", "remote"]},
+                "url": {"type": "string"},
+                "path": {"type": "string"}
+            },
+            "if": {"required": ["kind"], "properties": {"kind": {"const": "remote"}}},
+            "then": {"required": ["url"]},
+            "else": {"required": ["path"]}
+        });
+        assert_eq!(
+            synthesize(&schema),
+            Some(json!({"kind": "local", "path": "mcpeval"}))
+        );
+    }
+
+    #[test]
+    fn synthesis_uses_branch_properties_and_resolves_refs_at_the_root() {
+        let schema = json!({
+            "type": "object",
+            "if": {"required": ["flag"]},
+            "then": false,
+            "else": {"required": ["n"], "properties": {"n": {"type": "integer"}}}
+        });
+        assert_eq!(synthesize(&schema), Some(json!({"n": 1})));
+
+        let schema = json!({
+            "type": "object",
+            "$defs": {"count": {"type": "integer", "minimum": 3}},
+            "if": {"required": ["flag"], "properties": {"flag": {"const": true}}},
+            "then": {"required": ["n"], "properties": {"n": {"$ref": "#/$defs/count"}}},
+            "else": false
+        });
+        assert_eq!(synthesize(&schema), Some(json!({"flag": true, "n": 3})));
+    }
+
+    #[test]
+    fn synthesis_budgets_each_conditional_candidate_independently() {
+        let schema = json!({
+            "type": "object", "required": ["data"],
+            "properties": {
+                "data": {"type": "array", "minItems": 3,
+                         "items": {"type": "string", "minLength": 11_000}},
+                "flag": {"type": "boolean"}, "n": {"type": "integer"}
+            },
+            "if": {"required": ["flag"]},
+            "then": false,
+            "else": {"required": ["n"]}
+        });
+        let arguments = synthesize(&schema).unwrap();
+        assert_eq!(arguments["n"], 1);
+        assert_eq!(arguments["data"][2].as_str().unwrap().len(), 11_000);
+        assert!(crate::schema::conforms(&schema, &arguments));
     }
 
     #[test]

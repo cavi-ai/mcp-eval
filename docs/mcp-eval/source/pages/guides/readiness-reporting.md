@@ -297,13 +297,16 @@ property takes the first rule that applies:
    the minimum (or 1) for numbers; `false`; `minItems` copies of the item;
    nested objects the same way.
 
-Every synthesized candidate is validated against the complete input schema
-before the call. If the required-only object fails that check, the battery
-tries a conforming root `examples` entry, then the `if`/`then` branch, then
-the `if`/`else` branch. Invalid defaults, examples, or constraints leave the
-tool unexercised. External schema references are disabled; local references
-are supported. A required string with only a `pattern`, or a property with
-no rule, leaves the tool unexercised (`coverage-unsynthesizable`).
+The battery tries the required properties first, then root `examples` in
+order, then the `if`/`then` and `if`/`else` branches. Both branches keep
+the root requirements and can supply their own property definitions.
+The battery skips invalid or oversized examples and uses the first argument
+object that fits the input limits and satisfies the complete schema.
+
+Local schema references are supported. External references are disabled.
+A `pattern` alone cannot generate a string, but a valid root example can
+supply it. If no candidate works, the tool is marked
+`coverage-unsynthesizable`.
 
 A tool whose synthesized arguments fail every call is called once more with
 values other tools returned, for example an ID a list tool printed:

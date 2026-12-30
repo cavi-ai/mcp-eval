@@ -1,7 +1,7 @@
-use std::io::{BufRead, BufReader, Read};
+use std::io::{BufRead, BufReader, Read, Take};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context};
 use serde_json::{json, Value};
@@ -51,10 +51,35 @@ pub struct HttpMcpClient {
     listening: Option<Listening>,
 }
 
-/// An open `subscriptions/listen` stream, read on its own thread.
+/// An acknowledged subscription, kept idle while the trigger runs.
 struct Listening {
     id: u64,
-    frames: std::sync::mpsc::Receiver<Value>,
+    frames: BufReader<Take<Box<dyn Read + Send + Sync>>>,
+}
+
+impl Listening {
+    fn receive(&mut self, deadline: Instant, check: impl Fn(&Value) -> Option<bool>) -> bool {
+        let mut data = String::new();
+        let mut line = String::new();
+        while Instant::now() < deadline {
+            line.clear();
+            if !matches!(self.frames.read_line(&mut line), Ok(read) if read > 0) {
+                return false;
+            }
+            let text = line.trim_end_matches(['\r', '\n']);
+            if let Some(value) = text.strip_prefix("data:") {
+                data.push_str(value.trim_start());
+                data.push('\n');
+            } else if text.is_empty() && !data.is_empty() {
+                let matched = serde_json::from_str(&data).ok().as_ref().and_then(&check);
+                data.clear();
+                if let Some(matched) = matched {
+                    return matched;
+                }
+            }
+        }
+        false
+    }
 }
 
 /// One event collected from the standing GET SSE stream a Streamable HTTP
@@ -100,6 +125,7 @@ impl HttpMcpClient {
     }
 
     fn listen(&mut self, uri: &str, wait: Duration) -> anyhow::Result<bool> {
+        self.listening = None;
         let stateless = self
             .stateless
             .clone()
@@ -126,45 +152,27 @@ impl HttpMcpClient {
             Some(&stateless),
             &message,
         ))?;
-        let (sender, frames) = std::sync::mpsc::channel();
+        let deadline = Instant::now() + answer;
+        let uri = uri.to_owned();
+        let (sender, acknowledged) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let Ok(response) = request.send_json(message) else {
                 return;
             };
-            let mut events = BufReader::new(response.into_reader().take(MAX_RESPONSE_BYTES as u64));
-            let mut data = String::new();
-            let mut line = String::new();
-            loop {
-                line.clear();
-                if !matches!(events.read_line(&mut line), Ok(read) if read > 0) {
-                    return;
-                }
-                let line = line.trim_end_matches(['\r', '\n']);
-                if let Some(value) = line.strip_prefix("data:") {
-                    data.push_str(value.trim_start());
-                    data.push('\n');
-                } else if line.is_empty() && !data.is_empty() {
-                    let frame = serde_json::from_str::<Value>(&data);
-                    data.clear();
-                    if frame.is_ok_and(|frame| sender.send(frame).is_err()) {
-                        return;
-                    }
-                }
+            let mut listening = Listening {
+                id,
+                frames: BufReader::new(response.into_reader().take(MAX_RESPONSE_BYTES as u64)),
+            };
+            if listening.receive(deadline, |frame| {
+                crate::mcp_session::acknowledged(frame, id, &uri)
+            }) {
+                let _ = sender.send(listening);
             }
         });
-        let deadline = std::time::Instant::now() + answer;
-        loop {
-            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
-            let Ok(frame) = frames.recv_timeout(remaining) else {
-                return Ok(false);
-            };
-            if let Some(agreed) = crate::mcp_session::acknowledged(&frame, id, uri) {
-                if agreed {
-                    self.listening = Some(Listening { id, frames });
-                }
-                return Ok(agreed);
-            }
-        }
+        self.listening = acknowledged
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .ok();
+        Ok(self.listening.is_some())
     }
 
     /// The protocol version the server answered `initialize` with.
@@ -521,24 +529,25 @@ impl HttpMcpClient {
             },
             None => wait,
         };
-        if let Some(listening) = &self.listening {
-            let deadline = std::time::Instant::now() + wait;
-            loop {
-                let remaining = deadline.saturating_duration_since(std::time::Instant::now());
-                match listening.frames.recv_timeout(remaining) {
-                    Ok(frame)
-                        if crate::mcp_session::resource_updated(
-                            &frame,
-                            uri,
-                            Some(listening.id),
-                        ) =>
-                    {
-                        return true
-                    }
-                    Ok(_) => {}
-                    Err(_) => return false,
+        if self.stateless.is_some() {
+            let Some(mut listening) = self.listening.take() else {
+                return false;
+            };
+            let deadline = Instant::now() + wait;
+            let id = listening.id;
+            let uri = uri.to_owned();
+            let (sender, updated) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                if listening.receive(deadline, |frame| {
+                    crate::mcp_session::resource_updated(frame, &uri, Some(id)).then_some(true)
+                }) {
+                    let _ = sender.send(listening);
                 }
-            }
+            });
+            self.listening = updated
+                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                .ok();
+            return self.listening.is_some();
         }
         let mut request = self
             .agent
@@ -619,17 +628,14 @@ impl HttpMcpClient {
                 "method": "tools/call",
                 "params": stateless.stamp(json!({"name": tool, "arguments": arguments}))
             });
-            let started = std::time::Instant::now();
-            // Only the wait for the response is cut short, so the call has
-            // reached the server by the time its stream is closed.
+            let started = Instant::now();
+            let close_after = CANCEL_AFTER.min(grace);
             let cancelling = ureq::AgentBuilder::new()
                 .redirects(0)
-                .timeout_connect(DEFAULT_IO_TIMEOUT)
-                .timeout_write(DEFAULT_IO_TIMEOUT)
-                .timeout_read(CANCEL_AFTER.min(grace))
+                .timeout_connect(close_after)
                 .build();
             let closed = worker_call(
-                cancelling.post(&self.endpoint),
+                cancelling.post(&self.endpoint).timeout(close_after),
                 None,
                 Some(&stateless),
                 call_message,
@@ -731,8 +737,9 @@ impl HttpMcpClient {
         };
         let message = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
         let response = self.post(&message)?;
-        let protocol_error = self.stateless.is_some() && matches!(response.status(), 400 | 404);
-        if response.status() != 200 && !protocol_error {
+        let status = response.status();
+        let protocol_error = self.stateless.is_some() && matches!(status, 400 | 404);
+        if status != 200 && !protocol_error {
             bail!("MCP request returned an unexpected HTTP status");
         }
         if let Some(session_id) = response
@@ -772,6 +779,14 @@ impl HttpMcpClient {
             }
         };
         validate_response(&value, id)?;
+        if protocol_error
+            && !value.get("error").is_some_and(|error| {
+                error.get("code").and_then(Value::as_i64).is_some()
+                    && error.get("message").and_then(Value::as_str).is_some()
+            })
+        {
+            return Err(anyhow::Error::new(HttpStatus(status)));
+        }
         if let Some(stateless) = self.stateless.as_mut().filter(|_| method == "tools/list") {
             stateless.learn_tools(&mut value);
         }
@@ -1309,7 +1324,9 @@ fn worker_call(
     let request = mcp_headers(request, session_id.as_deref(), stateless, &message);
     let response = match with_credentials(request)?.send_json(message) {
         Ok(response) => response,
-        Err(error) if request_timed_out(&error) => return Ok(CancellationOutcome::Honored),
+        Err(error) if error.kind() == ureq::ErrorKind::Io && request_timed_out(&error) => {
+            return Ok(CancellationOutcome::Honored)
+        }
         Err(error) => bail!("cancelled call POST failed: {error}"),
     };
     if response.status() != 200 {

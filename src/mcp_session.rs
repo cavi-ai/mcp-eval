@@ -555,6 +555,16 @@ pub(crate) trait McpSession {
     }
 
     fn call_tool(&mut self, tool: &str, arguments: &Value) -> Result<ToolResponse> {
+        if self.stateless_slot().is_some() {
+            return self
+                .resolve_tool_call(
+                    tool,
+                    arguments,
+                    &mut |_, _| None,
+                    crate::standard::MAX_SERVER_REQUESTS,
+                )
+                .map(|(response, _)| response);
+        }
         let response = self.request("tools/call", json!({"name": tool, "arguments": arguments}))?;
         crate::mcp_client::classify_tool_response(&response)
     }

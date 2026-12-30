@@ -218,6 +218,9 @@ pub fn run(options: Options) -> anyhow::Result<Report> {
             }
         }
     }
+    if target.stateless() {
+        report.protocol_version = crate::mcp_session::STATELESS_PROTOCOL_VERSION;
+    }
     // Incomplete discovery cannot supply a complete reference vocabulary.
     if !report.complete {
         return Ok(report);
@@ -261,9 +264,6 @@ pub fn run(options: Options) -> anyhow::Result<Report> {
                 available_in: availability.get(tool).cloned().unwrap_or_default(),
             });
         }
-    }
-    if target.stateless() {
-        report.protocol_version = crate::mcp_session::STATELESS_PROTOCOL_VERSION;
     }
     report.passed = Some(report.defects.is_empty());
     Ok(report)

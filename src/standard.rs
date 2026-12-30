@@ -377,6 +377,12 @@ fn connect(target: &ClientTarget) -> anyhow::Result<ProbeClient> {
     Ok(client)
 }
 
+fn reconnect(target: &ClientTarget) -> Option<ProbeClient> {
+    let mut client = connect(target).ok()?;
+    client.restore_http_tool_headers().ok()?;
+    Some(client)
+}
+
 fn observe(
     target: &ClientTarget,
     options: &StandardOptions,
@@ -930,7 +936,7 @@ fn probe_honesty(
 ) -> Option<Honesty> {
     let arguments = invalid_arguments(&tool.input_schema)?;
     if client.is_none() {
-        *client = connect(target).ok();
+        *client = reconnect(target);
     }
     let failed = Some(Honesty::Dishonest(CheckReason::HonestyCallFailed));
     let Some(active) = client.as_mut() else {
@@ -942,11 +948,11 @@ fn probe_honesty(
         &mut |_, _| None,
         MAX_SERVER_REQUESTS,
     ) else {
-        *client = connect(target).ok();
+        *client = reconnect(target);
         return failed;
     };
     if active.ping().is_err() {
-        *client = connect(target).ok();
+        *client = reconnect(target);
         return failed;
     }
     Some(honesty_of(
@@ -1140,7 +1146,7 @@ fn exercise_tool(
     let validator = tool.declared_output_schema().map(crate::schema::compile);
     let mut output_schema: Option<bool> = None;
     if client.is_none() {
-        *client = connect(target).ok();
+        *client = reconnect(target);
     }
     for _ in 0..repeats {
         let Some(active) = client.as_mut() else {
@@ -1159,7 +1165,7 @@ fn exercise_tool(
         let latency_ms = started.elapsed().as_millis() as u64;
         let Ok((response, _)) = response else {
             calls.transport_errors += 1;
-            *client = connect(target).ok();
+            *client = reconnect(target);
             return (
                 Exercise::NotExercised(CheckReason::CoverageCallFailed),
                 calls,
@@ -1237,7 +1243,7 @@ fn server_case(
     case: &ProbeCase,
 ) -> bool {
     if client.is_none() {
-        *client = connect(target).ok();
+        *client = reconnect(target);
     }
     let Some(active) = client.as_mut() else {
         return false;
@@ -1245,7 +1251,7 @@ fn server_case(
     match crate::probe::run_unjournaled(case, active, catalog, target, Some(CALL_TIMEOUT)) {
         Ok(report) => report.passed(),
         Err(_) => {
-            *client = connect(target).ok();
+            *client = reconnect(target);
             false
         }
     }
@@ -1273,11 +1279,11 @@ fn protocol_checks(
         unknown_method.unwrap_or(failed),
     ));
     if client.is_none() {
-        *client = connect(target).ok();
+        *client = reconnect(target);
     }
     let ping = client.as_mut().and_then(|active| active.ping().ok());
     if ping.is_none() {
-        *client = connect(target).ok();
+        *client = reconnect(target);
     }
     let ping = ping.map(|response| {
         (!response.get("result").is_some_and(Value::is_object))
@@ -1428,11 +1434,11 @@ fn raw(
     params: Value,
 ) -> Option<Value> {
     if client.is_none() {
-        *client = connect(target).ok();
+        *client = reconnect(target);
     }
     let response = client.as_mut()?.raw_request(method, params);
     if response.is_err() {
-        *client = connect(target).ok();
+        *client = reconnect(target);
     }
     response.ok()
 }
@@ -1446,7 +1452,7 @@ fn reason_of(
     map: impl Fn(FailureReason) -> CheckReason,
 ) -> Option<CheckReason> {
     if client.is_none() {
-        *client = connect(target).ok();
+        *client = reconnect(target);
     }
     let Some(active) = client.as_mut() else {
         return Some(CheckReason::ProtocolCallFailed);
@@ -1458,7 +1464,7 @@ fn reason_of(
             Some(reason) => Some(map(reason)),
         },
         Err(_) => {
-            *client = connect(target).ok();
+            *client = reconnect(target);
             Some(CheckReason::ProtocolCallFailed)
         }
     }

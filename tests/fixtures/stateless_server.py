@@ -51,6 +51,7 @@ parser.add_argument("--broken")
 ARGS = parser.parse_args()
 LISTENERS = {}
 DOWN = threading.Event()
+LISTENER_CLOSED = threading.Event()
 
 
 def tool(name, description, properties=None, **schema):
@@ -129,6 +130,14 @@ def publish():
 
 def call(params):
     name = params.get("name")
+    if name == "elicited_read" and ARGS.broken == "requires-input":
+        if "inputResponses" in params:
+            return error(-32602, "input was declined")
+        return {"result": {"resultType": "input_required", "inputRequests": {
+            "input": {"method": "elicitation/create", "params": INPUTS[name][2]},
+        }}}
+    if name == "publish_status" and ARGS.broken == "trigger-error":
+        return error(-32602, "trigger failed")
     if name in ("status", "region_status", "slow_read"):
         return result(READY)
     if name == "publish_status":
@@ -160,6 +169,8 @@ def answer(method, params):
             **CACHE,
         })
     if method == "tools/list":
+        if ARGS.broken == "catalog":
+            return error(-32603, "catalog failed")
         return result({"tools": TOOLS + ([INVALID] if ARGS.invalid_header else []), **CACHE})
     if method == "resources/list":
         return result({"resources": [{"uri": URI, "name": "status"}], **CACHE})
@@ -266,6 +277,11 @@ class Handler(BaseHTTPRequestHandler):
                 return True
         return False
 
+    def start_events(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+
     def do_GET(self):
         note("get")
         self.reply(405)
@@ -278,14 +294,19 @@ class Handler(BaseHTTPRequestHandler):
         acknowledged, updated = subscription(request_id, params)
         published = threading.Event()
         LISTENERS[self] = published.set
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream")
-        self.end_headers()
+        self.start_events()
         self.event(acknowledged)
-        if published.wait(10) and updated:
-            self.event(updated)
-        self.closed_within(10)
-        LISTENERS.pop(self, None)
+        try:
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                if published.is_set() and updated:
+                    self.event(updated)
+                    updated = None
+                if self.closed_within(0.02):
+                    LISTENER_CLOSED.set()
+                    break
+        finally:
+            LISTENERS.pop(self, None)
 
     def do_POST(self):
         message = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
@@ -309,6 +330,28 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(400, envelope(request_id, error(-32020, "header mismatch")))
         if method == "subscriptions/listen":
             return self.listen(request_id, params)
+        if method == "tools/call" and params.get("name") == "status":
+            if ARGS.broken == "success-on-404":
+                return self.reply(404, envelope(request_id, result(READY)))
+            if ARGS.broken == "reconnect":
+                return self.reply(500)
+            if ARGS.broken in ("trigger-error", "check-unsubscribe"):
+                if not LISTENER_CLOSED.wait(0.5):
+                    return self.reply(200, envelope(request_id, error(-32603, "subscription still open")))
+        if method == "tools/call" and params.get("name") == "slow_read" and ARGS.broken == "keepalive":
+            if not getattr(self.server, "preflight_done", False):
+                self.server.preflight_done = True
+                return self.reply(200, envelope(request_id, result(READY)))
+            self.start_events()
+            deadline = time.monotonic() + SLOW_SECONDS
+            while time.monotonic() < deadline:
+                self.wfile.write(b": keepalive\n\n")
+                self.wfile.flush()
+                if self.closed_within(0.01):
+                    note("cancelled")
+                    return None
+            self.event(envelope(request_id, result(READY)))
+            return None
         if method == "tools/call" and params.get("name") == "slow_read":
             if self.closed_within(SLOW_SECONDS):
                 note("cancelled")

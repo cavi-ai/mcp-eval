@@ -137,6 +137,118 @@ fn an_http_server_without_the_handshake_passes_every_probe() {
 }
 
 #[test]
+fn stateless_http_cancels_a_stream_that_sends_keepalives() {
+    let dir = home();
+    let server = serve(&dir, &["--broken", "keepalive"]);
+    assert_eq!(
+        outcomes(&probe(&dir, Some("cancellation"), Some(&server), &[])),
+        ["cancels pass"]
+    );
+    assert_eq!(
+        std::fs::read_to_string(&server.events).unwrap(),
+        "cancelled\n"
+    );
+}
+
+#[test]
+fn stateless_http_restores_tool_headers_after_a_failed_exchange() {
+    let dir = home();
+    let server = serve(&dir, &["--broken", "reconnect"]);
+    assert_eq!(
+        outcomes(&probe(
+            &dir,
+            Some("instruction-fidelity"),
+            Some(&server),
+            &[]
+        )),
+        ["reads-status transport-error", "mirrors-arguments pass"]
+    );
+    let output = mcpeval(&dir, &["score"], Some(&server), &[]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let coverage = report["readiness"]["areas"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|area| area["name"] == "coverage")
+        .unwrap();
+    let checks = coverage["checks"].as_array().unwrap();
+    assert!(checks
+        .iter()
+        .any(|check| check["tool"] == "status" && check["reason"] == "coverage-call-failed"));
+    assert!(checks.iter().all(|check| check["tool"] != "region_status"));
+}
+
+#[test]
+fn stateless_http_rejects_a_success_result_on_404() {
+    let dir = home();
+    let server = serve(&dir, &["--broken", "success-on-404"]);
+    assert_eq!(
+        outcomes(&probe(
+            &dir,
+            Some("instruction-fidelity"),
+            Some(&server),
+            &[]
+        )),
+        ["reads-status transport-error", "mirrors-arguments pass"]
+    );
+}
+
+#[test]
+fn stateless_http_closes_a_subscription_before_the_next_call() {
+    let dir = home();
+    let manifest: Value = serde_json::from_str(MANIFEST).unwrap();
+    let cases = manifest["probes"].as_array().unwrap();
+    let case = |id: &str| cases.iter().find(|case| case["id"] == id).unwrap();
+    std::fs::write(
+        dir.join("manifest.json"),
+        serde_json::to_vec(&serde_json::json!({
+            "version": 1, "probes": [case("subscribes"), case("reads-status")],
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    for (mode, subscription) in [
+        ("check-unsubscribe", "subscribes pass"),
+        ("trigger-error", "subscribes unexpected-outcome"),
+    ] {
+        let server = serve(&dir, &["--broken", mode]);
+        assert_eq!(
+            outcomes(&probe(&dir, None, Some(&server), &[])),
+            [subscription, "reads-status pass"]
+        );
+    }
+}
+
+#[test]
+fn stateless_ordinary_calls_do_not_pass_on_required_input() {
+    let dir = home();
+    std::fs::write(
+        dir.join("manifest.json"),
+        r#"{"version":1,"probes":[{"id":"ordinary","probe":"instruction-fidelity","tool":"elicited_read",
+        "access":"read_only","arguments":{},"expect":{"outcome":"ok"}}]}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        outcomes(&probe(&dir, None, None, &["--broken", "requires-input"])),
+        ["ordinary unexpected-outcome"]
+    );
+}
+
+#[test]
+fn stateless_guidance_keeps_the_discovered_version_when_listing_fails() {
+    let dir = home();
+    let output = mcpeval(&dir, &["guidance"], None, &["--broken", "catalog"]);
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["complete"], false);
+    assert_eq!(report["protocol_version"], "2026-07-28");
+}
+
+#[test]
 fn readiness_scores_the_protocol_of_a_server_without_the_handshake() {
     let dir = home();
     let protocol = |output: &Output| {

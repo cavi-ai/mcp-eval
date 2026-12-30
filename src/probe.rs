@@ -623,6 +623,7 @@ fn bound_detail(case: &ProbeCase, report: &CaseReport) -> Option<BoundDetail> {
 fn reconnect(target: &ClientTarget, timeout: Option<Duration>) -> anyhow::Result<ProbeClient> {
     let mut client = target.connect(timeout)?;
     client.initialize()?;
+    client.restore_http_tool_headers()?;
     Ok(client)
 }
 
@@ -1967,30 +1968,30 @@ fn run_resource_subscription(
     if !subscribed {
         return Ok(failed_case(case, 2, FailureReason::SubscriptionRejected));
     }
-    let mut trigger_ok = true;
-    if let Some(tool) = &trigger_tool {
+    let trigger_ok = if let Some(tool) = &trigger_tool {
         let arguments = trigger_arguments.clone().unwrap_or_else(|| json!({}));
-        trigger_ok = matches!(
-            call_named_and_record(tool, &arguments, context)?,
-            ToolResponse::Success(_)
-        );
-    }
+        call_named_and_record(tool, &arguments, context)
+            .map(|response| matches!(response, ToolResponse::Success(_)))
+    } else {
+        Ok(true)
+    };
+    let notified = matches!(&trigger_ok, Ok(true))
+        && context
+            .client
+            .wait_for_resource_update(&uri, std::time::Duration::from_secs(max_wait_seconds));
+    let unsubscribed = context
+        .client
+        .unsubscribe(&uri)
+        .map(|response| response.get("error").is_none())
+        .unwrap_or(false);
     let attempts = 3;
-    if !trigger_ok {
+    if !trigger_ok? {
         return Ok(failed_case(
             case,
             attempts,
             FailureReason::UnexpectedOutcome,
         ));
     }
-    let notified = context
-        .client
-        .wait_for_resource_update(&uri, std::time::Duration::from_secs(max_wait_seconds));
-    let unsubscribed = context
-        .client
-        .unsubscribe(&uri)
-        .map(|response| response.get("error").is_none())
-        .unwrap_or(false);
     if !notified {
         return Ok(CaseReport {
             attempts,

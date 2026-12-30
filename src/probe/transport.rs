@@ -193,6 +193,13 @@ impl ProbeClient {
         self.session_mut().list_tools_catalog()
     }
 
+    pub(crate) fn restore_http_tool_headers(&mut self) -> anyhow::Result<()> {
+        if matches!(self, Self::Http(_)) && self.stateless() {
+            self.list_tools_catalog()?;
+        }
+        Ok(())
+    }
+
     pub(super) fn discover_tools_catalog(
         &mut self,
     ) -> anyhow::Result<crate::mcp_client::CatalogDiscovery> {

@@ -4,8 +4,8 @@
   "standard": "mcpeval-standard/3",
   "platform": "linux",
   "evaluator": {
-    "version": "0.10.0",
-    "sha256": "c25e6478e6ca085640e291ddab94b7651c24457517a58022c5959b759d5f724e"
+    "version": "0.11.0",
+    "sha256": "be0735b85fec8f3c6d876baf9b56ad195156733e3e127826a3a051fd053c7642"
   },
   "targets_sha256": "24202982af051454186ad3c3e313ece8f2c3c020f9b1a1addbf14531642e8cb9",
   "population": [
@@ -186,7 +186,7 @@
         "attested_read_only": false,
         "call_timeout_ms": 15000,
         "client_capabilities": "none",
-        "evaluator_version": "0.10.0",
+        "evaluator_version": "0.11.0",
         "platform": "linux",
         "repeats": 3,
         "schema": "mcpeval.measurement-profile/v1",
@@ -206,7 +206,7 @@
         "version": "4.1.9",
         "bin": "mcp-server-kubernetes",
         "launch_sha256": "0b3efe03ddc9879c99d4a228ba4e29d49471e95b41c0676f536c46b08ddad1ed",
-        "report_sha256": "03ad0a20d1ed2ad47dfda6af995097a21bf6e1b09fdacc4118c95fafa25bea21",
+        "report_sha256": "76aebbc7462789069e1cf63b3c4fe6d55747dbe8389a4ed23bc5bb84d2db374a",
         "prerequisites": []
       }
     },
@@ -228,7 +228,7 @@
         "attested_read_only": false,
         "call_timeout_ms": 15000,
         "client_capabilities": "none",
-        "evaluator_version": "0.10.0",
+        "evaluator_version": "0.11.0",
         "platform": "linux",
         "repeats": 3,
         "schema": "mcpeval.measurement-profile/v1",
@@ -248,7 +248,7 @@
         "version": "2026.10.19",
         "bin": "mcp-server-git",
         "launch_sha256": "26014fa25dc81170cc2e0561d838f86344281e29ea66e6c5421b137d89246737",
-        "report_sha256": "6bfb7ea4b250efcd402e1cbdab759ea3517182f7ef41a7e651b5b3e7bc27cdb0",
+        "report_sha256": "e44383163ba556259e1fecc955b0505a555c97120fd24de5b436872c96c544f3",
         "prerequisites": []
       }
     },
@@ -270,7 +270,7 @@
         "attested_read_only": false,
         "call_timeout_ms": 15000,
         "client_capabilities": "none",
-        "evaluator_version": "0.10.0",
+        "evaluator_version": "0.11.0",
         "platform": "linux",
         "repeats": 3,
         "schema": "mcpeval.measurement-profile/v1",
@@ -290,7 +290,7 @@
         "version": "2026.10.19",
         "bin": "mcp-server-time",
         "launch_sha256": "6754440fafb54a0341cf81ac509fcc4eb2cecebf343b7f867cc131abe4fc8997",
-        "report_sha256": "89461307a4201f902b82361f95746fde5336f50778f757e07d0d7a549c12794e",
+        "report_sha256": "97a4902fa4ca5ba34e1378f1544747168bdbbd9acb95bbba1f3ef823270dbbab",
         "prerequisites": []
       }
     },
@@ -302,7 +302,7 @@
         "catalog": 64,
         "context": 32,
         "error-honesty": 0,
-        "reliability": 91,
+        "reliability": 90,
         "coverage": 100
       },
       "tool_count": 24,
@@ -312,7 +312,7 @@
         "attested_read_only": false,
         "call_timeout_ms": 15000,
         "client_capabilities": "none",
-        "evaluator_version": "0.10.0",
+        "evaluator_version": "0.11.0",
         "platform": "linux",
         "repeats": 3,
         "schema": "mcpeval.measurement-profile/v1",
@@ -332,7 +332,7 @@
         "version": "2.5.2",
         "bin": "notion-mcp-server",
         "launch_sha256": "7f6625d387d64c318528aa4f681fd954cda02bb52ee68ce47b189f0ae68967b4",
-        "report_sha256": "053cf587939ad5bb3783ab1556abced8a7470fdb782305ca2e31876aa529e5f2",
+        "report_sha256": "7dc733e2952ec310c16cebf89fcb3ca434ddaf80a21931125d7b8a932f6decce",
         "prerequisites": []
       }
     },
@@ -354,7 +354,7 @@
         "attested_read_only": false,
         "call_timeout_ms": 15000,
         "client_capabilities": "none",
-        "evaluator_version": "0.10.0",
+        "evaluator_version": "0.11.0",
         "platform": "linux",
         "repeats": 3,
         "schema": "mcpeval.measurement-profile/v1",
@@ -374,7 +374,7 @@
         "version": "0.8.2",
         "bin": "arxiv-mcp-server",
         "launch_sha256": "0cda9ec3f859370a0fb79bbf3d1e307a3029d56cebc884f712e71165cab498d2",
-        "report_sha256": "e961dfc62575fa870e8decb0523bbe7b17b96be598ac180b5c80e9aaf42aeec6",
+        "report_sha256": "7919a0cf939e451195ec3819a73a3a022320309a5e88bd575d284105b147dbf9",
         "prerequisites": []
       }
     },
@@ -390,13 +390,13 @@
         "coverage": 85
       },
       "tool_count": 25,
-      "catalog_tokens": 14213,
+      "catalog_tokens": 14040,
       "measurement_profile": {
         "architecture": "aarch64",
         "attested_read_only": false,
         "call_timeout_ms": 15000,
         "client_capabilities": "none",
-        "evaluator_version": "0.10.0",
+        "evaluator_version": "0.11.0",
         "platform": "linux",
         "repeats": 3,
         "schema": "mcpeval.measurement-profile/v1",
@@ -416,7 +416,7 @@
         "version": "0.3.0",
         "bin": "desktop-commander",
         "launch_sha256": "59f20fde4498fd892b2f61905d97bd401aa111d1d7312986f01499d348ac55c9",
-        "report_sha256": "2d09403223add3d409b595b0c4993d04bad863d993b8ec2c2850673970181b72",
+        "report_sha256": "323eda154d31af90fd30ff88d41b07d5ab41687c17d21a159ddf2a415a47c4d9",
         "prerequisites": []
       }
     },
@@ -438,7 +438,7 @@
         "attested_read_only": false,
         "call_timeout_ms": 15000,
         "client_capabilities": "none",
-        "evaluator_version": "0.10.0",
+        "evaluator_version": "0.11.0",
         "platform": "linux",
         "repeats": 3,
         "schema": "mcpeval.measurement-profile/v1",
@@ -458,7 +458,7 @@
         "version": "2.7.0",
         "bin": "mcp-searxng",
         "launch_sha256": "a01056ba000d9083cc37339d20aee5898702df697004a3f59410282b0b2a3a46",
-        "report_sha256": "6f5e968944f99af05c3de734437a841384fa866ef86a75f3a9ed86820d04f277",
+        "report_sha256": "568a40803523dd805ffde0048573e792e863ce2879b9d82802b6999876fac9ea",
         "prerequisites": []
       }
     },
@@ -480,7 +480,7 @@
         "attested_read_only": false,
         "call_timeout_ms": 15000,
         "client_capabilities": "none",
-        "evaluator_version": "0.10.0",
+        "evaluator_version": "0.11.0",
         "platform": "linux",
         "repeats": 3,
         "schema": "mcpeval.measurement-profile/v1",
@@ -500,20 +500,20 @@
         "version": "4.4.4",
         "bin": "context7-mcp",
         "launch_sha256": "52621810f9b9da2457eb8512a0088b7db6c0d599677e08e8a2aa6ebe10bd883a",
-        "report_sha256": "e57ce40fc531d8d63ab179502f75e2f723c678cbad1e12be69545306ee1b1487",
+        "report_sha256": "fa94548d252542ae9c5d77df6797842f293549826c94de624d7c247fb1c2683c",
         "prerequisites": []
       }
     },
     {
       "server": "filesystem",
-      "score": 83,
+      "score": 82,
       "areas": {
         "protocol": 100,
         "catalog": 82,
         "context": 89,
         "error-honesty": 100,
         "reliability": 65,
-        "coverage": 70
+        "coverage": 60
       },
       "tool_count": 14,
       "catalog_tokens": 3139,
@@ -522,18 +522,18 @@
         "attested_read_only": false,
         "call_timeout_ms": 15000,
         "client_capabilities": "none",
-        "evaluator_version": "0.10.0",
+        "evaluator_version": "0.11.0",
         "platform": "linux",
         "repeats": 3,
         "schema": "mcpeval.measurement-profile/v1",
         "skip_tools": []
       },
       "calls": {
-        "successful_calls": 19,
-        "tool_errors": 9,
+        "successful_calls": 18,
+        "tool_errors": 12,
         "rpc_errors": 0,
         "rejected_calls": 0,
-        "transport_errors": 1,
+        "transport_errors": 0,
         "untested_tools": 0
       },
       "provenance": {
@@ -542,7 +542,7 @@
         "version": "2.0.0",
         "bin": "mcp-server-filesystem",
         "launch_sha256": "6614d8cc7cac2ab4f5e20bde54183a356608cbbf16c23b416dfda023917b9449",
-        "report_sha256": "61183ce0bf9a53d1f7d1c5537fa4e2a0e30184f62e46bcabd3589cbf8cdb8380",
+        "report_sha256": "0bab05bb94a873efe36bf2626240c05ce4af11fe943c2da671414c99825d5b4d",
         "prerequisites": []
       }
     },
@@ -564,7 +564,7 @@
         "attested_read_only": false,
         "call_timeout_ms": 15000,
         "client_capabilities": "none",
-        "evaluator_version": "0.10.0",
+        "evaluator_version": "0.11.0",
         "platform": "linux",
         "repeats": 3,
         "schema": "mcpeval.measurement-profile/v1",
@@ -584,7 +584,7 @@
         "version": "2.0.0",
         "bin": "mcp-server-everything",
         "launch_sha256": "20953c12deec06051b446a029f204fba18cb807502d52394e1e3762819202396",
-        "report_sha256": "55ab2d6bd79942cc9612b2472a617283ccc3906ad3569917d6c2cbda872f5105",
+        "report_sha256": "f7e5765d7b1434164c6567d01f096d87b4488ef724eaecaf45ca23705f5c3632",
         "prerequisites": []
       }
     },
@@ -606,7 +606,7 @@
         "attested_read_only": false,
         "call_timeout_ms": 15000,
         "client_capabilities": "none",
-        "evaluator_version": "0.10.0",
+        "evaluator_version": "0.11.0",
         "platform": "linux",
         "repeats": 3,
         "schema": "mcpeval.measurement-profile/v1",
@@ -626,7 +626,7 @@
         "version": "2026.10.19",
         "bin": "mcp-server-fetch",
         "launch_sha256": "bc1190c2621ef5cc0b71321d06e5a7b5a7e93cccd3cc48fefb8275f9a4b8a3d3",
-        "report_sha256": "c91a36855844e0dc153a291dbfd403c0feafe3178805be6437d60cd8861a62cd",
+        "report_sha256": "a89cd870f4d847d294bbc12019051112a87ba4d002b8ed584c9b6123bbecb2c3",
         "prerequisites": []
       }
     },
@@ -648,7 +648,7 @@
         "attested_read_only": false,
         "call_timeout_ms": 15000,
         "client_capabilities": "none",
-        "evaluator_version": "0.10.0",
+        "evaluator_version": "0.11.0",
         "platform": "linux",
         "repeats": 3,
         "schema": "mcpeval.measurement-profile/v1",
@@ -668,7 +668,7 @@
         "version": "2.0.0",
         "bin": "mcp-server-memory",
         "launch_sha256": "492baceadefbcde9b8e5eb9dad7d41690fa8ffbee8f8b2ae79630c71c0fdfc6c",
-        "report_sha256": "b8262a3cab29d757970ecbafe16e77a9c392358a363f9f67abc667afba72f83c",
+        "report_sha256": "95795205b6622c66bf4d9fa7852423dae17eac135356b68697e0941f83171a39",
         "prerequisites": []
       }
     },
@@ -680,7 +680,7 @@
         "catalog": 85,
         "context": 100,
         "error-honesty": 100,
-        "reliability": 99,
+        "reliability": 98,
         "coverage": 100
       },
       "tool_count": 8,
@@ -690,7 +690,7 @@
         "attested_read_only": false,
         "call_timeout_ms": 15000,
         "client_capabilities": "none",
-        "evaluator_version": "0.10.0",
+        "evaluator_version": "0.11.0",
         "platform": "linux",
         "repeats": 3,
         "schema": "mcpeval.measurement-profile/v1",
@@ -710,7 +710,7 @@
         "version": "0.5.5",
         "bin": "mcp-server-wikipedia",
         "launch_sha256": "af0fe400514759dc6a46de663def69878307a0081017bacd36a34be2c7259875",
-        "report_sha256": "79d9ed5ef3a1a93f9b1a05ea84e8c62aac019e5feabe9e41732acb8cdd74c825",
+        "report_sha256": "80005ad4f4f2e3fab84801dc006bd166e5f7078f1e06850e662e8ade08d87c85",
         "prerequisites": []
       }
     }

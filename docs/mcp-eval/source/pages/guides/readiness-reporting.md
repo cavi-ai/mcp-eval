@@ -371,7 +371,7 @@ Target deployments and backing state must still be controlled by the operator.
 ## Corpus placement
 
 The CLI embeds the public corpus (`data/readiness-corpus.json`,
-`mcpeval.readiness-corpus/v3`). It records the results of MCP Eval 0.10.0 on
+`mcpeval.readiness-corpus/v3`). It records the results of MCP Eval 0.11.0 on
 Linux arm64 under `mcpeval-standard/3`, the pinned target file's hash, and
 each target's package, version, and outcome. See
 [State of MCP servers](state-of-mcp-servers.md) and

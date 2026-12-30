@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.11.0 - 2026-12-30
+
 ### Fixed
 
 - Argument synthesis satisfies root `if`/`then`/`else` and a conforming root `examples` entry, so a tool whose required-only object fails the complete schema can still be called.
@@ -11,6 +13,7 @@
 - `MCPEVAL_HTTP_HEADERS` rejects `Mcp-Method`, `Mcp-Name`, and `Mcp-Param-*`, which mcpeval sets itself.
 - `protocol-negotiation` rejects `2026-07-28` as `bogus_version`.
 - The guidance report schema accepts `2026-07-28` as `protocol_version`.
+- The bundled readiness corpus measures 13 of 34 pinned public servers with MCP Eval 0.11.0 on Linux arm64.
 
 ### Added
 
@@ -18,6 +21,11 @@
 - On that revision, Streamable HTTP requests carry `Mcp-Method`, `Mcp-Name`, and the `Mcp-Param-*` headers a tool's `x-mcp-header` annotations ask for, and no session header. A tool with an invalid annotation is left out of the catalog with a warning.
 - On that revision, the sampling and elicitation probes answer `input_required` results, the subscription probe uses `subscriptions/listen`, and HTTP cancellation closes the response stream.
 - `mcpeval shim-http` forwards the `Mcp-Method`, `Mcp-Name`, and `Mcp-Param-*` request headers.
+
+### Upgrade notes
+
+- Remove `Mcp-Method`, `Mcp-Name`, and `Mcp-Param-*` from `MCPEVAL_HTTP_HEADERS`. mcpeval sets them and rejects them there.
+- Regenerate readiness baselines with 0.11.0 before using the readiness drop gate. Readiness comparisons require matching measurement profiles, including the evaluator version.
 
 ## 0.10.0 - 2026-12-23
 

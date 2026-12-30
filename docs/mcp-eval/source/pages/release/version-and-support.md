@@ -4,6 +4,19 @@ These pages describe MCP Eval {{PRODUCT_VERSION}}, released from tag `{{RELEASE_
 
 MCP Eval is under active development. Before 1.0, the CLI, on-disk schema, and manifest format may change. Keep manifests with the release that validates them and review the repository changelog before upgrading.
 
+## Upgrading to 0.11.0
+
+MCP Eval evaluates servers on MCP revision `2026-07-28`, which has no
+`initialize` handshake. A server that answers `initialize` is evaluated on
+its handshake revision.
+
+Remove `Mcp-Method`, `Mcp-Name`, and `Mcp-Param-*` from
+`MCPEVAL_HTTP_HEADERS`: mcpeval sets them and rejects them there. A
+`protocol-negotiation` case cannot use `2026-07-28` as `bogus_version`.
+
+Regenerate readiness baselines with 0.11.0. Readiness comparisons require
+matching measurement profiles, including the evaluator version.
+
 ## Upgrading to 0.10.0
 
 `list_findings` and `get_finding` return Finding JSON in `structuredContent`.

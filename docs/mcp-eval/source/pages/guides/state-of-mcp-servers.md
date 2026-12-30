@@ -3,7 +3,7 @@
 This page reports popular public MCP servers scored with mcpeval's read-only
 standard battery (`mcpeval score`) under readiness standard
 `mcpeval-standard/3`. The corpus behind it, `data/readiness-corpus.json`, was
-collected with MCP Eval 0.10.0 on Linux arm64 from `data/corpus-targets.json`.
+collected with MCP Eval 0.11.0 on Linux arm64 from `data/corpus-targets.json`.
 It records the evaluator, the target file's SHA-256, and each target's
 package, version, and outcome.
 
@@ -30,15 +30,15 @@ called and records the outcome for every other target.
 | Server | Readiness | Protocol | Catalog | Context | Error honesty | Reliability | Coverage | Tools | Catalog tokens |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `memory` | 97 | 100 | 89 | 92 | 100 | 100 | 100 | 9 | 2699 |
-| `wikipedia-uvx` | 97 | 100 | 85 | 100 | 100 | 99 | 100 | 8 | 952 |
+| `wikipedia-uvx` | 97 | 100 | 85 | 100 | 100 | 98 | 100 | 8 | 952 |
 | `fetch` | 94 | 100 | 80 | 100 | 100 | 92 | 100 | 1 | 263 |
 | `everything` | 93 | 100 | 74 | 94 | 100 | 97 | 100 | 16 | 2536 |
-| `filesystem` | 83 | 100 | 82 | 89 | 100 | 65 | 70 | 14 | 3139 |
+| `filesystem` | 82 | 100 | 82 | 89 | 100 | 65 | 60 | 14 | 3139 |
 | `context7` | 81 | 100 | 80 | 95 | 100 | 65 | 50 | 2 | 1305 |
 | `searxng` | 75 | 100 | 80 | 93 | 63 | 67 | 50 | 4 | 1745 |
-| `desktop-commander` | 73 | 100 | 64 | 37 | 62 | 87 | 85 | 25 | 14213 |
+| `desktop-commander` | 73 | 100 | 64 | 37 | 62 | 87 | 85 | 25 | 14040 |
 | `arxiv` | 70 | 83 | 76 | 80 | 91 | 48 | 45 | 19 | 4463 |
-| `notion` | 66 | 100 | 64 | 32 | 0 | 91 | 100 | 24 | 19057 |
+| `notion` | 66 | 100 | 64 | 32 | 0 | 90 | 100 | 24 | 19057 |
 | `time` | 61 | 100 | 80 | 100 | 100 | 0 | 0 | 2 | 485 |
 | `git` | 56 | 100 | 54 | 100 | 100 | 0 | 0 | 12 | 1287 |
 | `kubernetes` | 45 | 100 | 62 | 65 | 17 | 18 | 10 | 23 | 5965 |
@@ -48,7 +48,7 @@ Observed readiness ranges from 45 to 97.
 ## What the data says
 
 **Schema-generated arguments can fail.** The battery recorded no successful
-tool calls for `time` or `git`. `filesystem` returned 9 tool errors and
+tool calls for `time` or `git`. `filesystem` returned 12 tool errors and
 `arxiv` returned 18. For tools that need a real path or ID, pass working
 values with `--arguments`. See [Readiness reporting](readiness-reporting.md).
 
@@ -58,7 +58,7 @@ parameter. `notion` scores 0 in this area despite full coverage.
 
 **Catalog sizes vary widely.** The corpus median is 2,536 estimated tokens. The
 `fetch` catalog is 263 tokens for one tool. `notion` lists 24 tools across
-19,057 tokens, and `desktop-commander` lists 25 across 14,213 tokens. At $3
+19,057 tokens, and `desktop-commander` lists 25 across 14,040 tokens. At $3
 per million input tokens, the `notion` catalog costs about $0.057 per session
 before any tool calls.
 

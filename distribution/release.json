@@ -2,39 +2,39 @@
   "schemaVersion": 1,
   "package": "@cavi-ai/mcp-eval",
   "repository": "cavi-ai/mcp-eval",
-  "version": "0.10.0",
-  "tag": "v0.10.0",
-  "commit": "3534d44db2ac987d40f7382bc35bc420c42bfcdd",
+  "version": "0.11.0",
+  "tag": "v0.11.0",
+  "commit": "c5ce577dfdc40cea9cbd4cb02a6f85e59368f6f3",
   "assets": {
     "darwin-arm64": {
       "target": "aarch64-apple-darwin",
       "archive": "mcpeval-aarch64-apple-darwin.tar.gz",
-      "size": 5958629,
-      "sha256": "42e3b37fb7fd07b0a4d8eaa8cab16a6af29fe0cc21eeb06a369415a3d307ce9a"
+      "size": 6007350,
+      "sha256": "bad5c68aced3b87166d6c783c6784f22ae9b8ce0561a8f7e2951cdaec280613a"
     },
     "darwin-x64": {
       "target": "x86_64-apple-darwin",
       "archive": "mcpeval-x86_64-apple-darwin.tar.gz",
-      "size": 6415959,
-      "sha256": "ae3f17505fef863a45b36a209255a4bc27229574c6745b985428256074f94b1d"
+      "size": 6436692,
+      "sha256": "1634c6f3f9f71d5371f3714fab66e40a8fda10dffb7d52fabc7c67da645e8dbd"
     },
     "linux-arm64": {
       "target": "aarch64-unknown-linux-gnu",
       "archive": "mcpeval-aarch64-unknown-linux-gnu.tar.gz",
-      "size": 6226038,
-      "sha256": "a11fa37df7887cc4398975e20ca37b360653475730c7443a4fbd1c027d0d660d"
+      "size": 6259894,
+      "sha256": "0c162dde9226092584d4e811df0f979f44c53054389986db33bb4edb5ce1af10"
     },
     "linux-x64": {
       "target": "x86_64-unknown-linux-gnu",
       "archive": "mcpeval-x86_64-unknown-linux-gnu.tar.gz",
-      "size": 6859100,
-      "sha256": "038b3657df7e37fd2510afa6e2b19f09737f901596c9ddd94557f909c7529f10"
+      "size": 6872913,
+      "sha256": "651dc091cd2974a463cc9e3d59603039831fdb01f807104f3bb17fb5c00e1063"
     },
     "win32-x64": {
       "target": "x86_64-pc-windows-msvc",
       "archive": "mcpeval-x86_64-pc-windows-msvc.zip",
-      "size": 6663988,
-      "sha256": "d9277fa1e9949cc82540d833cb499244ce95a5be131c557a6f51bd589d05f1e1"
+      "size": 6694353,
+      "sha256": "831807565babfc7cb73b7b64feb2b9f6abfac3b534c29992a1e95ed76e487d0f"
     }
   }
 }

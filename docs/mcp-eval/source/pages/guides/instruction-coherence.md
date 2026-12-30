@@ -17,6 +17,9 @@ writes capture records.
 - Each selected profile gets its own initialized connection.
 - Profiles exercise discovery under protocol `2025-06-18`; they do not test
   interactive sampling or elicitation execution.
+- A server without the `initialize` handshake (revision `2026-07-28`) is read
+  through `server/discover`, with the profile's capabilities on every request.
+  The report's `protocol_version` is then `2026-07-28`.
 - Roots discovery answers `roots/list` with an empty list, exposing no host
   paths, with at most eight roots requests per client request.
 - On HTTP, roots requests must arrive in the discovery POST's SSE stream. A

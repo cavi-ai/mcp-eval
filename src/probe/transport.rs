@@ -11,6 +11,8 @@ use std::time::Duration;
 pub(crate) struct ClientTarget {
     transport: TargetTransport,
     pub(crate) budget: crate::evaluation_budget::Budget,
+    /// Set by the first connection that finds the server has no handshake.
+    stateless: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 #[derive(Clone, Debug)]
@@ -60,7 +62,13 @@ impl ClientTarget {
         Ok(Self {
             transport,
             budget: crate::evaluation_budget::Budget::default(),
+            stateless: Default::default(),
         })
+    }
+
+    /// Whether a connection found that the server runs without the handshake.
+    pub(crate) fn stateless(&self) -> bool {
+        self.stateless.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Launch every stdio connection inside `sandbox`; HTTP targets refuse.
@@ -137,6 +145,7 @@ impl ClientTarget {
         client
             .session_mut()
             .set_evaluation_budget(self.budget.clone());
+        *client.session_mut().known_stateless_slot() = Some(self.stateless.clone());
         Ok(client)
     }
 }
@@ -221,13 +230,24 @@ impl ProbeClient {
             .cancel_tool_call(tool, arguments, reason, grace)
     }
 
-    pub(crate) fn initialize_raw(
-        &mut self,
-        protocol_version: &str,
-    ) -> anyhow::Result<serde_json::Value> {
-        // HTTP routes each handshake through a POST; the negotiated reply
-        // is returned verbatim and session state is left untouched.
-        self.session_mut().initialize_raw(protocol_version)
+    /// The revision this client asks the server for.
+    pub(crate) fn client_version(&mut self) -> &'static str {
+        self.session_mut().client_version()
+    }
+
+    /// The version the server answers a request for `version` with.
+    pub(crate) fn answered_version(&mut self, version: &str) -> anyhow::Result<Option<String>> {
+        self.session_mut().answered_version(version)
+    }
+
+    /// The request that shows the session still answers.
+    pub(crate) fn ping(&mut self) -> anyhow::Result<serde_json::Value> {
+        self.session_mut().ping()
+    }
+
+    /// Whether the session runs without the handshake.
+    pub(crate) fn stateless(&mut self) -> bool {
+        self.session_mut().stateless_slot().is_some()
     }
 
     pub(crate) fn call_tool_observing(
@@ -239,6 +259,25 @@ impl ProbeClient {
     ) -> anyhow::Result<(ToolResponse, u64)> {
         self.session_mut()
             .call_tool_observing(tool, arguments, respond, max_server_requests)
+    }
+
+    /// Call a tool whose requests for input `respond` answers, declaring
+    /// `capabilities` for the call on a session that sends them per request.
+    pub(super) fn call_tool_declaring(
+        &mut self,
+        capabilities: serde_json::Value,
+        tool: &str,
+        arguments: &serde_json::Value,
+        respond: &mut dyn FnMut(&str, &serde_json::Value) -> Option<serde_json::Value>,
+        max_server_requests: u64,
+    ) -> anyhow::Result<(ToolResponse, u64)> {
+        let session = self.session_mut();
+        let declared = session.declare(capabilities);
+        let outcome = session.call_tool_observing(tool, arguments, respond, max_server_requests);
+        if let Some(declared) = declared {
+            session.declare(declared);
+        }
+        outcome
     }
 
     pub(super) fn read_resource(&mut self, uri: &str) -> anyhow::Result<serde_json::Value> {
@@ -262,6 +301,14 @@ impl ProbeClient {
         wait: std::time::Duration,
     ) -> bool {
         self.session_mut().wait_for_resource_update(uri, wait)
+    }
+
+    pub(super) fn subscribe(
+        &mut self,
+        uri: &str,
+        wait: std::time::Duration,
+    ) -> anyhow::Result<bool> {
+        self.session_mut().subscribe(uri, wait)
     }
 
     pub(super) fn unsubscribe(&mut self, uri: &str) -> anyhow::Result<serde_json::Value> {

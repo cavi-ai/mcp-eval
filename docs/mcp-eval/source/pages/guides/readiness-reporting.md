@@ -169,6 +169,13 @@ The share of these checks passed:
   loopback host (`protocol-auth-no-metadata`). Each metadata request counts
   against the evaluation budget.
 
+A server that rejects `initialize` and lists `2026-07-28` in its
+`server/discover` result is evaluated on that revision, which has no
+handshake: every request carries the protocol version, client information, and
+capabilities in `_meta`, and `server/discover` takes the place of `ping` and
+`initialize` in these checks. A server that answers `initialize` is evaluated
+on its handshake revision.
+
 ### catalog
 
 Per tool, the share of these checks it passes, averaged over the catalog. An

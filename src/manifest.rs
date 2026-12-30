@@ -816,6 +816,7 @@ impl Manifest {
                             _ => byte.is_ascii_digit(),
                         })
                     || bogus_version == crate::http_client::PROTOCOL_VERSION
+                    || bogus_version == crate::mcp_session::STATELESS_PROTOCOL_VERSION
                 {
                     bail!("protocol-negotiation bogus_version must be a date-shaped version other than the supported one");
                 }

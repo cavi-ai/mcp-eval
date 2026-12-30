@@ -945,7 +945,7 @@ fn probe_honesty(
         *client = connect(target).ok();
         return failed;
     };
-    if active.raw_request("ping", json!({})).is_err() {
+    if active.ping().is_err() {
         *client = connect(target).ok();
         return failed;
     }
@@ -1272,7 +1272,14 @@ fn protocol_checks(
         CheckId::ProtocolUnknownMethod,
         unknown_method.unwrap_or(failed),
     ));
-    let ping = raw(client, target, "ping", json!({})).map(|response| {
+    if client.is_none() {
+        *client = connect(target).ok();
+    }
+    let ping = client.as_mut().and_then(|active| active.ping().ok());
+    if ping.is_none() {
+        *client = connect(target).ok();
+    }
+    let ping = ping.map(|response| {
         (!response.get("result").is_some_and(Value::is_object))
             .then_some(CheckReason::ProtocolPingFailed)
     });
@@ -1369,11 +1376,12 @@ fn http_checks(
     let mut results = Vec::new();
     let status = |origin, credentials| {
         target.budget.acquire().ok()?;
-        crate::http_client::initialize_status(
+        crate::http_client::opening_status(
             endpoint,
             allow_remote,
             origin,
             credentials,
+            target.stateless(),
             target.budget.timeout(CALL_TIMEOUT).ok()?,
         )
         .ok()

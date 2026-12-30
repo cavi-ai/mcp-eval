@@ -140,8 +140,10 @@ pub fn hint(reason: FailureReason) -> &'static str {
         }
         FailureReason::CancellationErrored => {
             "the server answered a cancelled request with an error that shows no \
-             cancellation awareness; observe notifications/cancelled for in-flight \
-             requests and stop the work instead of replying with an unrelated error"
+             cancellation awareness, or stopped answering once the client closed the \
+             cancelled call's response stream; observe notifications/cancelled, or a \
+             closed response stream on a server without the initialize handshake, stop \
+             the work, and keep serving later requests"
         }
         FailureReason::NegotiationEchoedUnknown => {
             "the server echoed a protocol version it was never asked to support; \

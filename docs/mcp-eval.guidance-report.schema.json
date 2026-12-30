@@ -13,7 +13,7 @@
       "properties": { "name": { "const": "mcpeval" }, "version": { "type": "string" } }
     },
     "server": { "$ref": "#/$defs/name" },
-    "protocol_version": { "const": "2025-06-18" },
+    "protocol_version": { "enum": ["2025-06-18", "2026-07-28"] },
     "reference_detection": { "const": "inline-code-known-tools" },
     "settle_ms": { "type": "integer", "minimum": 0, "maximum": 5000 },
     "complete": { "type": "boolean" },

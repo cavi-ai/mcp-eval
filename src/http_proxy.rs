@@ -18,15 +18,19 @@ const MAX_BODY_BYTES: usize = 8 * 1024 * 1024;
 const MAX_HEADER_BYTES: usize = 64 * 1024;
 const WORKER_COUNT: usize = 8;
 const REQUEST_QUEUE_CAPACITY: usize = 32;
-const FORWARDED_REQUEST_HEADERS: [&str; 7] = [
+const FORWARDED_REQUEST_HEADERS: [&str; 9] = [
     "accept",
     "content-type",
     "mcp-protocol-version",
     "mcp-session-id",
+    "mcp-method",
+    "mcp-name",
     "last-event-id",
     "authorization",
     "origin",
 ];
+/// Request headers that mirror a tool argument are forwarded by prefix.
+const FORWARDED_REQUEST_PREFIX: &str = "mcp-param-";
 const FORWARDED_RESPONSE_HEADERS: [&str; 3] =
     ["content-type", "mcp-protocol-version", "mcp-session-id"];
 
@@ -146,6 +150,9 @@ fn forward(
         if FORWARDED_REQUEST_HEADERS
             .iter()
             .any(|allowed| name.eq_ignore_ascii_case(allowed))
+            || name
+                .to_ascii_lowercase()
+                .starts_with(FORWARDED_REQUEST_PREFIX)
         {
             outgoing = outgoing.set(name, value);
         }

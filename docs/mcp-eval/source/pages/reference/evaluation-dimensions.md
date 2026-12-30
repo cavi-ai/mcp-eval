@@ -98,6 +98,11 @@ the tool succeeds uncancelled, so an honoring server cannot pass by accident.
 - Fails: a full result delivered after the cancellation, or an unrelated error
   code, on both stdio and Streamable HTTP transports.
 
+On a server without the `initialize` handshake (revision `2026-07-28`), a
+Streamable HTTP call is cancelled by closing its response stream, the signal
+that revision defines. The case fails with `cancellation-errored` when the
+server no longer answers once `grace_seconds` have passed.
+
 ### `protocol-negotiation`
 
 Runs three fresh `initialize` handshakes:
@@ -111,6 +116,11 @@ Runs three fresh `initialize` handshakes:
 A server that parrots the unknown version, replies with a non-date-shaped
 value, or advertises support it does not have fails.
 
+A server without the `initialize` handshake (revision `2026-07-28`) is sent
+`server/discover` in place of each handshake. A request it serves counts as
+its version echoed; the unknown version must be refused with
+`UnsupportedProtocolVersion` (`-32022`) listing a version the server serves.
+
 ### `sampling`
 
 Declares the client `sampling` capability and calls the tool. Any
@@ -118,6 +128,10 @@ Declares the client `sampling` capability and calls the tool. Any
 with a deterministic stub sample; the server may ask at most `max_requests`
 times per call, must send well-formed requests, and must complete the call
 once its sampling request is answered.
+
+On revision `2026-07-28` the capability is declared on the call, the server
+asks through an `input_required` result, and the probe answers by retrying
+the call with `inputResponses` and the echoed `requestState`.
 
 ### `elicitation`
 
@@ -135,6 +149,11 @@ within `max_wait_seconds` (on stdio through the shared session stream, on
 Streamable HTTP through the session's standing GET stream). A clean
 `resources/unsubscribe` closes the case; undeclared subscription support
 passes trivially.
+
+On revision `2026-07-28` the probe opens a `subscriptions/listen` stream for
+the URI in place of `resources/subscribe`, requires the acknowledgement to
+list the URI, reads the update from that stream, and ends the subscription by
+closing the stream (HTTP) or with `notifications/cancelled` (stdio).
 
 ### `completion`
 

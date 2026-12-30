@@ -1,12 +1,15 @@
 use std::io::{BufReader, Write};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
+use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context};
 use serde_json::{json, Value};
 
+use crate::mcp_session::Stateless;
 use crate::privacy;
 use crate::stdio::{cancellation_pair, CancelHandle, CancellableReader, CancellableWriter};
 
@@ -309,6 +312,10 @@ pub struct McpClient {
     protocol_version: Option<String>,
     /// Discovery profiles expose an empty roots list, never host paths.
     empty_roots: bool,
+    stateless: Option<Stateless>,
+    known_stateless: Option<Arc<AtomicBool>>,
+    /// The open `subscriptions/listen` request.
+    listening: Option<u64>,
     /// Server notifications observed while waiting for request responses;
     /// `wait_for_resource_update` drains this buffer first so a
     /// notification that raced ahead of an interleaved response is never
@@ -366,6 +373,9 @@ impl McpClient {
             capabilities: None,
             protocol_version: None,
             empty_roots: false,
+            stateless: None,
+            known_stateless: None,
+            listening: None,
             notifications: Vec::new(),
             notification_bytes: 0,
         };
@@ -470,6 +480,15 @@ impl McpClient {
         respond: &mut dyn FnMut(&str, &Value) -> Option<Value>,
         max_server_requests: u64,
     ) -> anyhow::Result<(ToolResponse, u64)> {
+        if self.stateless.is_some() {
+            return crate::mcp_session::McpSession::resolve_tool_call(
+                self,
+                tool,
+                arguments,
+                respond,
+                max_server_requests,
+            );
+        }
         self.call_tool_observing_inner(tool, arguments, respond, max_server_requests, false)
     }
 
@@ -501,11 +520,12 @@ impl McpClient {
     ) -> anyhow::Result<(ToolResponse, u64)> {
         let id = self.next_id;
         self.next_id += 1;
+        let params = self.stamped(json!({"name": tool, "arguments": arguments}));
         self.write(&json!({
             "jsonrpc": "2.0",
             "id": id,
             "method": "tools/call",
-            "params": {"name": tool, "arguments": arguments}
+            "params": params
         }))?;
         let mut server_requests = 0u64;
         let deadline = self.deadline(self.response_timeout)?;
@@ -623,11 +643,12 @@ impl McpClient {
     ) -> anyhow::Result<CancellationOutcome> {
         let id = self.next_id;
         self.next_id += 1;
+        let params = self.stamped(json!({"name": tool, "arguments": arguments}));
         self.write(&json!({
             "jsonrpc": "2.0",
             "id": id,
             "method": "tools/call",
-            "params": {"name": tool, "arguments": arguments}
+            "params": params
         }))?;
         self.notify(
             "notifications/cancelled",
@@ -700,6 +721,14 @@ impl McpClient {
         self.write(&json!({"jsonrpc": "2.0", "method": method, "params": params}))
     }
 
+    /// `params` with the request metadata a session without the handshake declares.
+    fn stamped(&self, params: Value) -> Value {
+        match &self.stateless {
+            Some(stateless) => stateless.stamp(params),
+            None => params,
+        }
+    }
+
     /// Wait for the server's `notifications/resources/updated` for `uri`
     /// within `wait`. The subscription itself is issued by the caller (the
     /// probe subscribes before firing its trigger, so the notification
@@ -709,14 +738,9 @@ impl McpClient {
     /// still counts. Ok(()) when the notification arrived, Err(()) on
     /// timeout or transport end.
     pub fn wait_for_resource_update(&mut self, uri: &str, wait: Duration) -> bool {
-        let matches_uri = |frame: &Value| -> bool {
-            frame.get("method").and_then(Value::as_str) == Some("notifications/resources/updated")
-                && frame
-                    .get("params")
-                    .and_then(|params| params.get("uri"))
-                    .and_then(Value::as_str)
-                    == Some(uri)
-        };
+        let listening = self.listening;
+        let matches_uri =
+            |frame: &Value| crate::mcp_session::resource_updated(frame, uri, listening);
         if let Some(index) = self
             .notifications
             .iter()
@@ -762,6 +786,50 @@ impl McpClient {
         crate::mcp_session::McpSession::unsubscribe(self, uri)
     }
 
+    fn listen(&mut self, uri: &str) -> anyhow::Result<bool> {
+        let id = self.next_id;
+        self.next_id += 1;
+        let params = self.stamped(crate::mcp_session::listen_params(uri));
+        self.write(&json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": "subscriptions/listen",
+            "params": params
+        }))?;
+        // The reply to this request only ends the stream; nothing waits for it.
+        self.abandoned.insert(id);
+        let deadline = self.deadline(self.response_timeout)?;
+        loop {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            let Ok(Ok(raw)) = self.lines.recv_timeout(remaining) else {
+                return Ok(false);
+            };
+            let Ok(frame) = serde_json::from_slice::<Value>(&raw) else {
+                continue;
+            };
+            if frame.get("id").and_then(Value::as_u64) == Some(id) {
+                return Ok(false);
+            }
+            if let Some(agreed) = crate::mcp_session::acknowledged(&frame, id, uri) {
+                self.listening = Some(id);
+                if !agreed {
+                    self.stop_listening()?;
+                }
+                return Ok(agreed);
+            }
+            if frame.get("method").and_then(Value::as_str).is_some() {
+                self.remember_notification(frame, raw.len())?;
+            }
+        }
+    }
+
+    fn stop_listening(&mut self) -> anyhow::Result<()> {
+        match self.listening.take() {
+            Some(id) => self.notify("notifications/cancelled", json!({"requestId": id})),
+            None => Ok(()),
+        }
+    }
+
     /// Read a resource by URI.
     pub fn read_resource(&mut self, uri: &str) -> anyhow::Result<Value> {
         crate::mcp_session::McpSession::read_resource(self, uri)
@@ -788,6 +856,7 @@ impl McpClient {
     fn request(&mut self, method: &str, params: Value) -> anyhow::Result<Value> {
         let id = self.next_id;
         self.next_id += 1;
+        let params = self.stamped(params);
         self.write(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}))?;
         let deadline = self.deadline(self.response_timeout)?;
         let mut roots_requests = 0;
@@ -1047,6 +1116,22 @@ impl crate::mcp_session::McpSession for McpClient {
 
     fn empty_roots_slot(&mut self) -> &mut bool {
         &mut self.empty_roots
+    }
+
+    fn stateless_slot(&mut self) -> &mut Option<Stateless> {
+        &mut self.stateless
+    }
+
+    fn known_stateless_slot(&mut self) -> &mut Option<Arc<AtomicBool>> {
+        &mut self.known_stateless
+    }
+
+    fn listen(&mut self, uri: &str, _wait: Duration) -> anyhow::Result<bool> {
+        self.listen(uri)
+    }
+
+    fn stop_listening(&mut self) -> anyhow::Result<()> {
+        self.stop_listening()
     }
 
     fn initialize_raw(&mut self, protocol_version: &str) -> anyhow::Result<Value> {

@@ -67,7 +67,7 @@ Supplemental probe fields:
 - `surface-listing`: read-only only, with `max_pages` from 1 through 1,000.
 - `output-schema`: read-only only, with `tool` and object `arguments`.
 - `cancellation`: read-only only, with `tool`, object `arguments`, `grace_seconds` from 1 through 60 (the observation window after cancelling), and an identifier `reason` recorded in the `notifications/cancelled` notification. `require_honored` defaults to `true`: a completed result fails this strict check. Set it to `false` for optional cancellation and completion races permitted by MCP; a completed result is accepted only if a subsequent call succeeds in the same session. Reports record `measurements.cancellation_outcome` as `no-result`, `completed`, or `error`. `no-result` includes silence and a cancellation acknowledgement and does not prove server-side work stopped. Late replies to cancelled requests are discarded.
-- `protocol-negotiation`: read-only only, with a date-shaped `bogus_version` (YYYY-MM-DD) other than the supported protocol version.
+- `protocol-negotiation`: read-only only, with a date-shaped `bogus_version` (YYYY-MM-DD) other than `2025-06-18` and `2026-07-28`, the versions mcpeval speaks.
 - `sampling`: read-only only, with `tool`, object `arguments`, and `max_requests` from 1 through 10.
 - `elicitation`: read-only only, with `tool`, object `arguments`, `max_requests` from 1 through 10, and `respond` set to `accept`, `decline`, or `cancel`.
 - `resource-subscription`: read-only only, with `uri` (1–512 characters), optional `trigger_tool` and object `trigger_arguments`, and `max_wait_seconds` from 1 through 60.

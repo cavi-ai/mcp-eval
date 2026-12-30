@@ -218,6 +218,9 @@ pub fn run(options: Options) -> anyhow::Result<Report> {
             }
         }
     }
+    if target.stateless() {
+        report.protocol_version = crate::mcp_session::STATELESS_PROTOCOL_VERSION;
+    }
     // Incomplete discovery cannot supply a complete reference vocabulary.
     if !report.complete {
         return Ok(report);
@@ -273,8 +276,9 @@ fn inspect(target: &ClientTarget, profile: Profile, settle_ms: u64) -> anyhow::R
         .get("result")
         .filter(|v| v.is_object())
         .context("invalid initialization")?;
-    if result.get("protocolVersion").and_then(Value::as_str)
-        != Some(crate::http_client::PROTOCOL_VERSION)
+    if !client.stateless()
+        && result.get("protocolVersion").and_then(Value::as_str)
+            != Some(crate::http_client::PROTOCOL_VERSION)
     {
         bail!("unsupported guidance protocol version");
     }

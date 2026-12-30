@@ -122,6 +122,10 @@ mcpeval probe --server demo --manifest mcp-eval.manifest.json \
 
 The HTTP client accepts `application/json` and `text/event-stream` responses,
 carries the negotiated `Mcp-Session-Id`, and sends `MCP-Protocol-Version`.
+On a server without the `initialize` handshake (revision `2026-07-28`) it
+sends no session header and adds `Mcp-Method`, `Mcp-Name`, and each
+`Mcp-Param-*` header a tool's input schema asks for; a tool whose
+`x-mcp-header` annotation is invalid is left out of the catalog with a warning.
 Redirects are disabled, responses are bounded to 8 MiB, and network timeouts are
 five seconds. Mutation gates apply identically to stdio and HTTP.
 

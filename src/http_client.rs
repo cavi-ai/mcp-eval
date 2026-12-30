@@ -1,12 +1,31 @@
-use std::io::{BufRead, BufReader, Read};
-use std::time::Duration;
+use std::io::{BufRead, BufReader, Read, Take};
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context};
 use serde_json::{json, Value};
 
 use crate::mcp_client::{CancellationOutcome, ToolCatalog, ToolResponse, TransportFailure};
 
+use crate::mcp_session::Stateless;
 pub(crate) use crate::mcp_session::PROTOCOL_VERSION;
+
+/// An HTTP error status in place of an MCP response.
+#[derive(Debug)]
+pub(crate) struct HttpStatus(pub(crate) u16);
+
+impl std::fmt::Display for HttpStatus {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "MCP HTTP request failed with status {}", self.0)
+    }
+}
+
+impl std::error::Error for HttpStatus {}
+
+/// How long a call on a session without the handshake runs before its
+/// response stream is closed to cancel it.
+const CANCEL_AFTER: Duration = Duration::from_millis(50);
 const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
 
 /// Connect, read, and write timeout when the manifest sets no `timeout_ms`.
@@ -27,6 +46,40 @@ pub struct HttpMcpClient {
     protocol_version: Option<String>,
     /// Discovery profiles expose an empty roots list, never host paths.
     empty_roots: bool,
+    stateless: Option<Stateless>,
+    known_stateless: Option<Arc<AtomicBool>>,
+    listening: Option<Listening>,
+}
+
+/// An acknowledged subscription, kept idle while the trigger runs.
+struct Listening {
+    id: u64,
+    frames: BufReader<Take<Box<dyn Read + Send + Sync>>>,
+}
+
+impl Listening {
+    fn receive(&mut self, deadline: Instant, check: impl Fn(&Value) -> Option<bool>) -> bool {
+        let mut data = String::new();
+        let mut line = String::new();
+        while Instant::now() < deadline {
+            line.clear();
+            if !matches!(self.frames.read_line(&mut line), Ok(read) if read > 0) {
+                return false;
+            }
+            let text = line.trim_end_matches(['\r', '\n']);
+            if let Some(value) = text.strip_prefix("data:") {
+                data.push_str(value.trim_start());
+                data.push('\n');
+            } else if text.is_empty() && !data.is_empty() {
+                let matched = serde_json::from_str(&data).ok().as_ref().and_then(&check);
+                data.clear();
+                if let Some(matched) = matched {
+                    return matched;
+                }
+            }
+        }
+        false
+    }
 }
 
 /// One event collected from the standing GET SSE stream a Streamable HTTP
@@ -65,7 +118,61 @@ impl HttpMcpClient {
             capabilities: None,
             protocol_version: None,
             empty_roots: false,
+            stateless: None,
+            known_stateless: None,
+            listening: None,
         })
+    }
+
+    fn listen(&mut self, uri: &str, wait: Duration) -> anyhow::Result<bool> {
+        self.listening = None;
+        let stateless = self
+            .stateless
+            .clone()
+            .context("subscriptions/listen needs a session without the handshake")?;
+        let id = self.next_id;
+        self.next_id += 1;
+        let message = json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": "subscriptions/listen",
+            "params": stateless.stamp(crate::mcp_session::listen_params(uri))
+        });
+        let answer = self.response_timeout.unwrap_or(DEFAULT_IO_TIMEOUT);
+        let (answer, open) = match &self.budget {
+            Some(budget) => {
+                budget.acquire()?;
+                (budget.timeout(answer)?, budget.timeout(answer * 2 + wait)?)
+            }
+            None => (answer, answer * 2 + wait),
+        };
+        let request = with_credentials(mcp_headers(
+            self.agent.post(&self.endpoint).timeout(open),
+            None,
+            Some(&stateless),
+            &message,
+        ))?;
+        let deadline = Instant::now() + answer;
+        let uri = uri.to_owned();
+        let (sender, acknowledged) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let Ok(response) = request.send_json(message) else {
+                return;
+            };
+            let mut listening = Listening {
+                id,
+                frames: BufReader::new(response.into_reader().take(MAX_RESPONSE_BYTES as u64)),
+            };
+            if listening.receive(deadline, |frame| {
+                crate::mcp_session::acknowledged(frame, id, &uri)
+            }) {
+                let _ = sender.send(listening);
+            }
+        });
+        self.listening = acknowledged
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .ok();
+        Ok(self.listening.is_some())
     }
 
     /// The protocol version the server answered `initialize` with.
@@ -189,6 +296,15 @@ impl HttpMcpClient {
         respond: &mut dyn FnMut(&str, &Value) -> Option<Value>,
         max_server_requests: u64,
     ) -> anyhow::Result<(ToolResponse, u64)> {
+        if self.stateless.is_some() {
+            return crate::mcp_session::McpSession::resolve_tool_call(
+                self,
+                tool,
+                arguments,
+                respond,
+                max_server_requests,
+            );
+        }
         let result = self.call_tool_observing_inner(tool, arguments, respond, max_server_requests);
         self.finish(result)
     }
@@ -413,6 +529,26 @@ impl HttpMcpClient {
             },
             None => wait,
         };
+        if self.stateless.is_some() {
+            let Some(mut listening) = self.listening.take() else {
+                return false;
+            };
+            let deadline = Instant::now() + wait;
+            let id = listening.id;
+            let uri = uri.to_owned();
+            let (sender, updated) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                if listening.receive(deadline, |frame| {
+                    crate::mcp_session::resource_updated(frame, &uri, Some(id)).then_some(true)
+                }) {
+                    let _ = sender.send(listening);
+                }
+            });
+            self.listening = updated
+                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                .ok();
+            return self.listening.is_some();
+        }
         let mut request = self
             .agent
             .get(&self.endpoint)
@@ -484,6 +620,51 @@ impl HttpMcpClient {
         };
         let id = self.next_id;
         self.next_id += 1;
+        if let Some(stateless) = self.stateless.clone() {
+            // Closing the response stream is this revision's cancellation.
+            let call_message = json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "method": "tools/call",
+                "params": stateless.stamp(json!({"name": tool, "arguments": arguments}))
+            });
+            let started = Instant::now();
+            let close_after = CANCEL_AFTER.min(grace);
+            let cancelling = ureq::AgentBuilder::new()
+                .redirects(0)
+                .timeout_connect(close_after)
+                .build();
+            let closed = worker_call(
+                cancelling.post(&self.endpoint).timeout(close_after),
+                None,
+                Some(&stateless),
+                call_message,
+                id,
+            );
+            let outcome = self.finish(closed)?;
+            if outcome != CancellationOutcome::Honored {
+                return Ok(outcome);
+            }
+            // The server has the rest of the window to act on the closed
+            // stream; one that then stops answering did not survive it.
+            std::thread::sleep(grace.saturating_sub(started.elapsed()));
+            let alive = match crate::mcp_session::McpSession::ping(self) {
+                Ok(reply) => reply.get("result").is_some_and(Value::is_object),
+                Err(error)
+                    if error
+                        .downcast_ref::<crate::evaluation_budget::Exhausted>()
+                        .is_some() =>
+                {
+                    return Err(error)
+                }
+                Err(_) => false,
+            };
+            return Ok(if alive {
+                outcome
+            } else {
+                CancellationOutcome::Errored
+            });
+        }
         let (worker_agent, worker_endpoint, worker_session) = self.clone_for_request();
         let worker_budget = self.budget.clone();
         let call_message = json!({
@@ -498,12 +679,11 @@ impl HttpMcpClient {
                 None => grace,
             };
             let result = worker_call(
-                &worker_agent,
-                &worker_endpoint,
+                worker_agent.post(&worker_endpoint).timeout(grace),
                 worker_session,
+                None,
                 call_message,
                 id,
-                grace,
             );
             match worker_budget {
                 Some(budget) => budget.finish(result),
@@ -551,12 +731,21 @@ impl HttpMcpClient {
     fn request_inner(&mut self, method: &str, params: Value) -> anyhow::Result<Value> {
         let id = self.next_id;
         self.next_id += 1;
+        let params = match &self.stateless {
+            Some(stateless) => stateless.stamp(params),
+            None => params,
+        };
         let message = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
         let response = self.post(&message)?;
-        if response.status() != 200 {
+        let status = response.status();
+        let protocol_error = self.stateless.is_some() && matches!(status, 400 | 404);
+        if status != 200 && !protocol_error {
             bail!("MCP request returned an unexpected HTTP status");
         }
-        if let Some(session_id) = response.header("Mcp-Session-Id") {
+        if let Some(session_id) = response
+            .header("Mcp-Session-Id")
+            .filter(|_| self.stateless.is_none())
+        {
             if session_id.is_empty()
                 || session_id.len() > 1024
                 || !session_id.bytes().all(|byte| (0x21..=0x7e).contains(&byte))
@@ -577,7 +766,7 @@ impl HttpMcpClient {
             .and_then(|value| value.split(';').next())
             .unwrap_or("")
             .to_owned();
-        let value = if content_type.trim() == "text/event-stream" && self.empty_roots {
+        let mut value = if content_type.trim() == "text/event-stream" && self.empty_roots {
             self.discovery_sse(response.into_reader(), id)?
         } else {
             let body = read_bounded(response.into_reader())?;
@@ -590,6 +779,17 @@ impl HttpMcpClient {
             }
         };
         validate_response(&value, id)?;
+        if protocol_error
+            && !value.get("error").is_some_and(|error| {
+                error.get("code").and_then(Value::as_i64).is_some()
+                    && error.get("message").and_then(Value::as_str).is_some()
+            })
+        {
+            return Err(anyhow::Error::new(HttpStatus(status)));
+        }
+        if let Some(stateless) = self.stateless.as_mut().filter(|_| method == "tools/list") {
+            stateless.learn_tools(&mut value);
+        }
         Ok(value)
     }
 
@@ -661,34 +861,107 @@ impl HttpMcpClient {
             }
             None => self.response_timeout,
         };
-        let mut request = self
-            .agent
-            .post(&self.endpoint)
-            .set("Accept", "application/json, text/event-stream")
-            .set("Content-Type", "application/json")
-            .set("MCP-Protocol-Version", PROTOCOL_VERSION);
-        if let Some(session_id) = &self.session_id {
-            request = request.set("Mcp-Session-Id", session_id);
-        }
+        let mut request = mcp_headers(
+            self.agent.post(&self.endpoint),
+            self.session_id.as_deref(),
+            self.stateless.as_ref(),
+            message,
+        );
         if let Some(timeout) = timeout {
             request = request.timeout(timeout);
         }
-        with_credentials(request)?
-            .send_json(message)
-            .map_err(|error| match error {
-                ureq::Error::Status(status, _) => {
-                    anyhow::anyhow!("MCP HTTP request failed with status {status}")
-                }
-                other => {
-                    let failure = if request_timed_out(&other) {
-                        TransportFailure::Timeout
-                    } else {
-                        TransportFailure::Closed
-                    };
-                    anyhow::Error::new(failure).context(format!("MCP HTTP request failed: {other}"))
-                }
-            })
+        match with_credentials(request)?.send_json(message) {
+            Ok(response) => Ok(response),
+            // Without the handshake a protocol error arrives in the body of a 400 or 404.
+            Err(ureq::Error::Status(400 | 404, response)) if self.stateless.is_some() => {
+                Ok(response)
+            }
+            Err(ureq::Error::Status(status, _)) => Err(anyhow::Error::new(HttpStatus(status))),
+            Err(other) => {
+                let failure = if request_timed_out(&other) {
+                    TransportFailure::Timeout
+                } else {
+                    TransportFailure::Closed
+                };
+                Err(anyhow::Error::new(failure)
+                    .context(format!("MCP HTTP request failed: {other}")))
+            }
+        }
     }
+}
+
+/// The headers of one MCP POST: the handshake revision and its session, or
+/// on a session without the handshake the request's revision, method and name.
+fn mcp_headers(
+    request: ureq::Request,
+    session_id: Option<&str>,
+    stateless: Option<&Stateless>,
+    message: &Value,
+) -> ureq::Request {
+    let request = request
+        .set("Accept", "application/json, text/event-stream")
+        .set("Content-Type", "application/json");
+    let Some(stateless) = stateless else {
+        let request = request.set("MCP-Protocol-Version", PROTOCOL_VERSION);
+        return match session_id {
+            Some(session_id) => request.set("Mcp-Session-Id", session_id),
+            None => request,
+        };
+    };
+    let request = request.set("MCP-Protocol-Version", stateless.version());
+    let Some(method) = message.get("method").and_then(Value::as_str) else {
+        return request;
+    };
+    let request = request.set("Mcp-Method", method);
+    let name = match method {
+        "tools/call" | "prompts/get" => "name",
+        "resources/read" => "uri",
+        _ => return request,
+    };
+    let params = message.get("params").unwrap_or(&Value::Null);
+    let request = match params.get(name).and_then(Value::as_str) {
+        Some(name) => request.set("Mcp-Name", &header_value(name)),
+        None => request,
+    };
+    if method != "tools/call" {
+        return request;
+    }
+    stateless
+        .mirrored_headers(params)
+        .into_iter()
+        .fold(request, |request, (name, value)| {
+            request.set(&name, &header_value(&value))
+        })
+}
+
+/// `value` as a header value: as it is when it is visible ASCII, otherwise
+/// `=?base64?…?=` over its UTF-8 bytes.
+fn header_value(value: &str) -> String {
+    let plain = value
+        .bytes()
+        .all(|byte| byte == b' ' || byte == b'\t' || (0x21..=0x7e).contains(&byte))
+        && value.trim_matches([' ', '\t']) == value
+        && !(value.starts_with("=?base64?") && value.ends_with("?="));
+    if plain {
+        return value.to_owned();
+    }
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut encoded = String::from("=?base64?");
+    for chunk in value.as_bytes().chunks(3) {
+        let group = (u32::from(chunk[0]) << 16)
+            | (u32::from(*chunk.get(1).unwrap_or(&0)) << 8)
+            | u32::from(*chunk.get(2).unwrap_or(&0));
+        for position in 0..4 {
+            if position <= chunk.len() {
+                let index = (group >> (18 - 6 * position)) & 0x3f;
+                encoded.push(char::from(ALPHABET[index as usize]));
+            } else {
+                encoded.push('=');
+            }
+        }
+    }
+    encoded.push_str("?=");
+    encoded
 }
 
 const AUTHORIZATION_ENV: &str = "MCPEVAL_HTTP_AUTHORIZATION";
@@ -696,7 +969,7 @@ const HEADERS_ENV: &str = "MCPEVAL_HTTP_HEADERS";
 const MAX_CREDENTIAL_BYTES: usize = 8192;
 const MAX_CREDENTIAL_HEADERS: usize = 32;
 /// Headers the client sets itself; `Authorization` has its own variable.
-const MANAGED_HEADERS: [&str; 11] = [
+const MANAGED_HEADERS: [&str; 13] = [
     "accept",
     "authorization",
     "connection",
@@ -704,6 +977,8 @@ const MANAGED_HEADERS: [&str; 11] = [
     "content-type",
     "host",
     "last-event-id",
+    "mcp-method",
+    "mcp-name",
     "mcp-protocol-version",
     "mcp-session-id",
     "origin",
@@ -739,9 +1014,11 @@ pub(crate) fn credential_headers() -> anyhow::Result<Vec<(String, String)>> {
                 && name
                     .bytes()
                     .all(|byte| byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&byte));
+            let lowered = name.to_ascii_lowercase();
             (token
                 && valid_value(value)
-                && !MANAGED_HEADERS.contains(&name.to_ascii_lowercase().as_str()))
+                && !MANAGED_HEADERS.contains(&lowered.as_str())
+                && !lowered.starts_with("mcp-param-"))
             .then(|| (name.to_owned(), value.to_owned()))
         });
         let Some(header) = parsed else {
@@ -769,11 +1046,12 @@ fn with_credentials(mut request: ureq::Request) -> anyhow::Result<ureq::Request>
 /// The status and `WWW-Authenticate` challenge a bare `initialize` POST
 /// gets on a fresh session, sent with or without the credentials and with
 /// an optional `Origin`. The body is read and discarded.
-pub(crate) fn initialize_status(
+pub(crate) fn opening_status(
     endpoint: &str,
     allow_remote: bool,
     origin: Option<&str>,
     credentials: bool,
+    stateless: bool,
     timeout: Duration,
 ) -> anyhow::Result<(u16, Option<String>)> {
     let endpoint = validate_endpoint(endpoint, allow_remote)?;
@@ -781,27 +1059,33 @@ pub(crate) fn initialize_status(
         .redirects(0)
         .timeout(timeout)
         .build();
-    let mut request = agent
-        .post(&endpoint)
-        .set("Accept", "application/json, text/event-stream")
-        .set("Content-Type", "application/json")
-        .set("MCP-Protocol-Version", PROTOCOL_VERSION);
+    let stateless = stateless.then(|| Stateless::new(&json!({})));
+    let message = match &stateless {
+        Some(stateless) => json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "server/discover",
+            "params": stateless.stamp(json!({}))
+        }),
+        None => json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": PROTOCOL_VERSION,
+                "capabilities": {},
+                "clientInfo": {"name": "mcpeval", "version": env!("CARGO_PKG_VERSION")}
+            }
+        }),
+    };
+    let mut request = mcp_headers(agent.post(&endpoint), None, stateless.as_ref(), &message);
     if let Some(origin) = origin {
         request = request.set("Origin", origin);
     }
     if credentials {
         request = with_credentials(request)?;
     }
-    let response = match request.send_json(json!({
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": "initialize",
-        "params": {
-            "protocolVersion": PROTOCOL_VERSION,
-            "capabilities": {},
-            "clientInfo": {"name": "mcpeval", "version": env!("CARGO_PKG_VERSION")}
-        }
-    })) {
+    let response = match request.send_json(message) {
         Ok(response) | Err(ureq::Error::Status(_, response)) => response,
         Err(error) => bail!("MCP HTTP request failed: {error}"),
     };
@@ -1025,31 +1309,24 @@ fn read_timed_out(error: &anyhow::Error) -> bool {
 }
 
 /// Run the in-flight call on a dedicated connection and classify the
-/// server's resolution of a cancelled request. `grace` bounds the whole
-/// request: a cancelled call that is never answered within it, or an SSE
+/// server's resolution of a cancelled request. The timeouts of `request`
+/// bound the wait: a cancelled call that is never answered within them, or an SSE
 /// stream that ends without a frame for the id, is silence and honors the
 /// cancellation. A transport failure before any response, or a non-200
 /// status, is an error, mirroring the stdio client's closed-stdout case.
 fn worker_call(
-    agent: &ureq::Agent,
-    endpoint: &str,
+    request: ureq::Request,
     session_id: Option<String>,
+    stateless: Option<&Stateless>,
     message: Value,
     id: u64,
-    grace: Duration,
 ) -> anyhow::Result<CancellationOutcome> {
-    let mut request = agent
-        .post(endpoint)
-        .timeout(grace)
-        .set("Accept", "application/json, text/event-stream")
-        .set("Content-Type", "application/json")
-        .set("MCP-Protocol-Version", PROTOCOL_VERSION);
-    if let Some(session_id) = &session_id {
-        request = request.set("Mcp-Session-Id", session_id);
-    }
+    let request = mcp_headers(request, session_id.as_deref(), stateless, &message);
     let response = match with_credentials(request)?.send_json(message) {
         Ok(response) => response,
-        Err(error) if request_timed_out(&error) => return Ok(CancellationOutcome::Honored),
+        Err(error) if error.kind() == ureq::ErrorKind::Io && request_timed_out(&error) => {
+            return Ok(CancellationOutcome::Honored)
+        }
         Err(error) => bail!("cancelled call POST failed: {error}"),
     };
     if response.status() != 200 {
@@ -1159,6 +1436,24 @@ impl crate::mcp_session::McpSession for HttpMcpClient {
 
     fn empty_roots_slot(&mut self) -> &mut bool {
         &mut self.empty_roots
+    }
+
+    fn stateless_slot(&mut self) -> &mut Option<Stateless> {
+        &mut self.stateless
+    }
+
+    fn known_stateless_slot(&mut self) -> &mut Option<Arc<AtomicBool>> {
+        &mut self.known_stateless
+    }
+
+    fn listen(&mut self, uri: &str, wait: Duration) -> anyhow::Result<bool> {
+        self.listen(uri, wait)
+    }
+
+    fn stop_listening(&mut self) -> anyhow::Result<()> {
+        // Closing the stream ends the subscription.
+        self.listening = None;
+        Ok(())
     }
 
     fn initialize_raw(&mut self, protocol_version: &str) -> anyhow::Result<Value> {

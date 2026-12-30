@@ -623,6 +623,7 @@ fn bound_detail(case: &ProbeCase, report: &CaseReport) -> Option<BoundDetail> {
 fn reconnect(target: &ClientTarget, timeout: Option<Duration>) -> anyhow::Result<ProbeClient> {
     let mut client = target.connect(timeout)?;
     client.initialize()?;
+    client.restore_http_tool_headers()?;
     Ok(client)
 }
 
@@ -1443,7 +1444,7 @@ fn run_payload_bounds(
     }
     // A polite rejection followed by a closed or wedged session is not
     // bounded handling. Check recovery without reconnecting.
-    let recovery = context.client.raw_request("ping", json!({}));
+    let recovery = context.client.ping();
     if !matches!(recovery, Ok(ref response) if response.get("result").is_some_and(Value::is_object))
     {
         return Ok(failed_case(case, attempts, FailureReason::PayloadUnhandled));
@@ -1689,19 +1690,12 @@ fn run_protocol_negotiation(
         ProbeCase::ProtocolNegotiation { bogus_version, .. } => bogus_version.as_str(),
         _ => unreachable!("negotiation arm"),
     };
-    let supported = crate::http_client::PROTOCOL_VERSION;
     let client = &mut context.client;
+    let supported = client.client_version();
     let attempts = 3;
-    let version_of = |reply: &Value| {
-        reply
-            .get("result")
-            .and_then(|result| result.get("protocolVersion"))
-            .and_then(Value::as_str)
-            .map(str::to_owned)
-    };
     // (1) The supported version is echoed, or answered with another
     //     supported version that is itself echoed.
-    let answered = version_of(&client.initialize_raw(supported)?);
+    let answered = client.answered_version(supported)?;
     let Some(answered) = answered.filter(|version| is_date_shaped(version)) else {
         return Ok(failed_case(
             case,
@@ -1710,7 +1704,7 @@ fn run_protocol_negotiation(
         ));
     };
     if answered != supported
-        && version_of(&client.initialize_raw(&answered)?).as_deref() != Some(answered.as_str())
+        && client.answered_version(&answered)?.as_deref() != Some(answered.as_str())
     {
         return Ok(failed_case(
             case,
@@ -1719,7 +1713,7 @@ fn run_protocol_negotiation(
         ));
     }
     // (2) The unknown version must not be echoed back.
-    let negotiated = version_of(&client.initialize_raw(bogus_version)?);
+    let negotiated = client.answered_version(bogus_version)?;
     let Some(negotiated) = negotiated else {
         return Ok(failed_case(
             case,
@@ -1742,7 +1736,7 @@ fn run_protocol_negotiation(
         ));
     }
     // (3) The claimed version must actually be supported.
-    if version_of(&client.initialize_raw(&negotiated)?).as_deref() != Some(negotiated.as_str()) {
+    if client.answered_version(&negotiated)?.as_deref() != Some(negotiated.as_str()) {
         return Ok(failed_case(
             case,
             3,
@@ -1803,9 +1797,13 @@ fn run_sampling(case: &ProbeCase, context: &mut RunContext<'_>) -> anyhow::Resul
         }
         Some(sample)
     };
-    let outcome = context
-        .client
-        .call_tool_observing(&tool, &arguments, &mut respond, max_requests);
+    let outcome = context.client.call_tool_declaring(
+        json!({"sampling": {}}),
+        &tool,
+        &arguments,
+        &mut respond,
+        max_requests,
+    );
     let (response, server_requests) = match outcome {
         Ok(outcome) => outcome,
         // Flood is a distinct defect; other transport failures (including
@@ -1882,9 +1880,13 @@ fn run_elicitation(case: &ProbeCase, context: &mut RunContext<'_>) -> anyhow::Re
         };
         Some(json!({"action": action}))
     };
-    let outcome = context
-        .client
-        .call_tool_observing(&tool, &arguments, &mut respond, max_requests);
+    let outcome = context.client.call_tool_declaring(
+        json!({"elicitation": {}}),
+        &tool,
+        &arguments,
+        &mut respond,
+        max_requests,
+    );
     let (response, _server_requests) = match outcome {
         Ok(outcome) => outcome,
         Err(error) => {
@@ -1961,36 +1963,35 @@ fn run_resource_subscription(
     // notification cannot race ahead of the subscription.
     let subscribed = context
         .client
-        .raw_request("resources/subscribe", json!({"uri": uri}))
-        .map(|response| response.get("error").is_none())
+        .subscribe(&uri, std::time::Duration::from_secs(max_wait_seconds))
         .unwrap_or(false);
     if !subscribed {
         return Ok(failed_case(case, 2, FailureReason::SubscriptionRejected));
     }
-    let mut trigger_ok = true;
-    if let Some(tool) = &trigger_tool {
+    let trigger_ok = if let Some(tool) = &trigger_tool {
         let arguments = trigger_arguments.clone().unwrap_or_else(|| json!({}));
-        trigger_ok = matches!(
-            call_named_and_record(tool, &arguments, context)?,
-            ToolResponse::Success(_)
-        );
-    }
+        call_named_and_record(tool, &arguments, context)
+            .map(|response| matches!(response, ToolResponse::Success(_)))
+    } else {
+        Ok(true)
+    };
+    let notified = matches!(&trigger_ok, Ok(true))
+        && context
+            .client
+            .wait_for_resource_update(&uri, std::time::Duration::from_secs(max_wait_seconds));
+    let unsubscribed = context
+        .client
+        .unsubscribe(&uri)
+        .map(|response| response.get("error").is_none())
+        .unwrap_or(false);
     let attempts = 3;
-    if !trigger_ok {
+    if !trigger_ok? {
         return Ok(failed_case(
             case,
             attempts,
             FailureReason::UnexpectedOutcome,
         ));
     }
-    let notified = context
-        .client
-        .wait_for_resource_update(&uri, std::time::Duration::from_secs(max_wait_seconds));
-    let unsubscribed = context
-        .client
-        .unsubscribe(&uri)
-        .map(|response| response.get("error").is_none())
-        .unwrap_or(false);
     if !notified {
         return Ok(CaseReport {
             attempts,
